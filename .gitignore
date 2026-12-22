@@ -6,3 +6,16 @@ coverage/
 *.log
 .env*
 !.env.example
+!backend/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+firebase-adminsdk*.json
+*service-account*.json
+*serviceAccount*.json
+credentials*.json
+.venv/
+__pycache__/
+*.py[cod]
