@@ -3,7 +3,6 @@ import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
 import dotenv from 'dotenv';
-import { createServer as createViteServer } from 'vite';
 import { createApiRouter } from './server/routes.ts';
 
 dotenv.config();
@@ -11,29 +10,72 @@ dotenv.config();
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
 
+function buildAllowedOrigins(): Set<string> {
+  const origins = new Set<string>();
+  const rawList = [process.env.APP_URL || '', process.env.ALLOWED_ORIGINS || ''].join(',');
+  for (const item of rawList.split(',')) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    try {
+      origins.add(new URL(trimmed).origin);
+    } catch {
+      // Ignore malformed origin entries
+    }
+  }
+  return origins;
+}
+
+function isOriginAllowed(origin: string, req: express.Request, allowlist: Set<string>): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+
+  if (allowlist.has(parsed.origin)) return true;
+
+  // Allow exact same-origin requests behind reverse proxies (e.g., dev/preview/custom domains)
+  const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
+  const host = forwardedHost || String(req.headers.host || '').trim();
+  if (host && parsed.host === host) return true;
+
+  // Allow local loopback dev servers outside production
+  if (!isProd && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+    return true;
+  }
+
+  return false;
+}
+
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  // Restrict CORS to explicit allowed origins or same-origin
-  const allowedOrigin = process.env.APP_URL || '';
+  // Baseline iframe-compatible HTTP security headers
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (isProd && req.secure) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  // Restrict CORS to explicit allowed origins or exact same-origin host
+  const allowedOrigins = buildAllowedOrigins();
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin) return callback(null, true);
-        if (
-          allowedOrigin && origin === allowedOrigin ||
-          origin.includes('localhost') ||
-          origin.includes('127.0.0.1') ||
-          origin.endsWith('.run.app')
-        ) {
-          return callback(null, true);
-        }
-        return callback(null, false);
-      },
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Authorization', 'Content-Type'],
-      credentials: false,
+    cors((req, callback) => {
+      const origin = req.headers.origin;
+      const allow = !origin || isOriginAllowed(origin, req, allowedOrigins);
+      callback(null, {
+        origin: allow,
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Authorization', 'Content-Type'],
+        credentials: false,
+      });
     })
   );
 
@@ -67,6 +109,7 @@ async function startServer() {
   }
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },
       appType: 'spa',
