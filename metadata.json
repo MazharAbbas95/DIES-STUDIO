@@ -1,0 +1,6 @@
+{
+  "name": "Digital Image Enhancement System",
+  "description": "A comprehensive Digital Image Processing workspace featuring real server-side image enhancement, histogram processing, denoising, sharpening, edge detection, segmentation, color space analysis, geometric transforms, quality metrics (MSE, PSNR, SSIM), batch export, and persistent history.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

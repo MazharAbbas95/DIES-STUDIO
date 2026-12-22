@@ -1,0 +1,292 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Entity Validation Blueprints (Injected verbatim from firebase-blueprint.json) ---
+    function isValidUserProfile(data) {
+      return data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.defaultExportFormat is string
+        && data.defaultExportFormat in ['png', 'jpeg', 'webp']
+        && data.defaultJpegQuality is number
+        && data.defaultJpegQuality >= 50
+        && data.defaultJpegQuality <= 100
+        && data.theme is string
+        && data.theme in ['light', 'dark']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHistoryRecord(data) {
+      return data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.originalFilename is string
+        && data.originalFilename.size() >= 1
+        && data.originalFilename.size() <= 200
+        && data.imageWidth is number
+        && data.imageWidth >= 1
+        && data.imageWidth <= 20000
+        && data.imageHeight is number
+        && data.imageHeight >= 1
+        && data.imageHeight <= 20000
+        && data.module is string
+        && data.module in [
+          'enhancement',
+          'histogram',
+          'denoising',
+          'sharpening',
+          'edge',
+          'segmentation',
+          'color',
+          'transform',
+          'batch'
+        ]
+        && data.operation is string
+        && data.operation.size() >= 1
+        && data.operation.size() <= 80
+        && data.operationLabel is string
+        && data.operationLabel.size() >= 1
+        && data.operationLabel.size() <= 120
+        && data.parametersSummary is string
+        && data.parametersSummary.size() <= 500
+        && (!('parameters' in data) || (data.parameters is map && data.parameters.size() <= 25))
+        && data.outputFormat is string
+        && data.outputFormat in ['png', 'jpeg', 'webp']
+        && data.processingMs is number
+        && data.processingMs >= 0
+        && data.processingMs <= 120000
+        && (!('mse' in data) || (data.mse is number && data.mse >= 0 && data.mse <= 65025))
+        && (!('psnr' in data) || (data.psnr is number && data.psnr >= 0 && data.psnr <= 200))
+        && (!('ssim' in data) || (data.ssim is number && data.ssim >= -1 && data.ssim <= 1))
+        && data.status is string
+        && data.status in ['completed', 'failed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCustomPreset(data) {
+      return data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.description is string
+        && data.description.size() <= 240
+        && data.module is string
+        && data.module in [
+          'enhancement',
+          'histogram',
+          'denoising',
+          'sharpening',
+          'edge',
+          'segmentation',
+          'color'
+        ]
+        && data.parameters is map
+        && data.parameters.size() <= 25
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (PII Isolated) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'defaultExportFormat',
+          'defaultJpegQuality',
+          'theme',
+          'createdAt',
+          'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'defaultExportFormat',
+          'defaultJpegQuality',
+          'theme',
+          'createdAt',
+          'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'photoURL',
+          'defaultExportFormat',
+          'defaultJpegQuality',
+          'theme',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // --- Collection: /processingHistory/{recordId} ---
+    match /processingHistory/{recordId} {
+      allow get: if isValidId(recordId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(recordId)
+        && isValidHistoryRecord(incoming())
+        && incoming().keys().hasAll([
+          'ownerId',
+          'originalFilename',
+          'imageWidth',
+          'imageHeight',
+          'module',
+          'operation',
+          'operationLabel',
+          'parametersSummary',
+          'outputFormat',
+          'processingMs',
+          'status',
+          'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId',
+          'originalFilename',
+          'imageWidth',
+          'imageHeight',
+          'module',
+          'operation',
+          'operationLabel',
+          'parametersSummary',
+          'parameters',
+          'outputFormat',
+          'processingMs',
+          'mse',
+          'psnr',
+          'ssim',
+          'status',
+          'createdAt'
+        ])
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidId(recordId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection: /presets/{presetId} ---
+    match /presets/{presetId} {
+      allow get: if isValidId(presetId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(presetId)
+        && isValidCustomPreset(incoming())
+        && incoming().keys().hasAll([
+          'ownerId',
+          'name',
+          'description',
+          'module',
+          'parameters',
+          'createdAt',
+          'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId',
+          'name',
+          'description',
+          'module',
+          'parameters',
+          'createdAt',
+          'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(presetId)
+        && isValidCustomPreset(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'description',
+          'parameters',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(presetId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

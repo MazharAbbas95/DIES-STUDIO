@@ -1,0 +1,259 @@
+import axios from 'axios';
+import { auth } from './firebase';
+import type {
+  BatchProcessResponse,
+  HistogramData,
+  ImageInfo,
+  OutputFormat,
+  ProcessResult,
+  QualityMetrics,
+  SampleImage,
+} from '../types/dies';
+
+export const api = axios.create({
+  baseURL: '/api/v1',
+  timeout: 60000,
+});
+
+api.interceptors.request.use(async (config) => {
+  const user = auth.currentUser;
+  if (user) {
+    const token = await user.getIdToken();
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use((response) => {
+  const contentType = String(response.headers?.['content-type'] || '').toLowerCase();
+  if (
+    typeof response.data === 'string' &&
+    (!contentType.includes('application/json') || response.data.trimStart().startsWith('<'))
+  ) {
+    return Promise.reject(
+      new Error('The server returned an unexpected non-JSON response. Please refresh the page and try again.')
+    );
+  }
+  return response;
+});
+
+function buildFormData(
+  file: File,
+  params: Record<string, unknown>,
+  outputFormat: OutputFormat = 'png',
+  jpegQuality = 92
+): FormData {
+  const fd = new FormData();
+  fd.append('image', file);
+  fd.append('params', JSON.stringify(params));
+  fd.append('outputFormat', outputFormat);
+  fd.append('jpegQuality', String(jpegQuality));
+  return fd;
+}
+
+export function extractApiError(err: unknown): string {
+  if (axios.isAxiosError(err)) {
+    const serverMsg = (err.response?.data as { error?: string } | undefined)?.error;
+    if (serverMsg) return serverMsg;
+    if (err.code === 'ERR_CANCELED') return 'Request canceled.';
+    if (err.code === 'ECONNABORTED') return 'The processing request timed out. Try a smaller image or fewer batch files.';
+    if (err.code === 'ERR_NETWORK') return 'Network error while reaching the processing server. Please check your connection and retry.';
+    const status = err.response?.status;
+    if (status === 401) return 'Please sign in to process images.';
+    if (status === 413) return 'The uploaded payload is too large for the server. Try smaller images or fewer files.';
+    if (status === 502 || status === 503 || status === 504) {
+      return 'The processing server is temporarily busy. Please try again in a moment.';
+    }
+    return err.message || 'Network error while communicating with processing server.';
+  }
+  return err instanceof Error ? err.message : 'Unexpected processing error.';
+}
+
+export async function fetchSamples(): Promise<SampleImage[]> {
+  const res = await api.get<{ samples: SampleImage[] }>('/samples');
+  return Array.isArray(res.data?.samples) ? res.data.samples : [];
+}
+
+export async function inspectImage(
+  file: File,
+  onUploadProgress?: (pct: number) => void
+): Promise<{
+  info: ImageInfo;
+  sourceId?: string;
+  previewWidth: number;
+  previewHeight: number;
+  previewDataUrl: string;
+  histogram: HistogramData;
+}> {
+  const fd = new FormData();
+  fd.append('image', file);
+  const res = await api.post('/images/inspect', fd, {
+    onUploadProgress: (e) => {
+      if (e.total && onUploadProgress) {
+        onUploadProgress(Math.round((e.loaded * 100) / e.total));
+      }
+    },
+  });
+  if (!res.data || typeof res.data !== 'object' || !res.data.info || !res.data.histogram) {
+    throw new Error('The image inspection service returned an unexpected response. Please refresh and try again.');
+  }
+  return res.data;
+}
+
+function isTransientNetworkError(err: unknown): boolean {
+  return axios.isAxiosError(err) && err.code === 'ERR_NETWORK' && !err.response;
+}
+
+function isSourceExpiredError(err: unknown): boolean {
+  if (!axios.isAxiosError(err)) return false;
+  const code = (err.response?.data as { code?: string } | undefined)?.code;
+  return err.response?.status === 410 && code === 'SOURCE_EXPIRED';
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function probeServerHealth(): Promise<boolean> {
+  try {
+    const res = await api.get('/health', { timeout: 5000 });
+    return res.status === 200;
+  } catch {
+    return false;
+  }
+}
+
+export async function processImageEndpoint(
+  endpoint:
+    | '/enhancement/apply'
+    | '/histogram/apply'
+    | '/denoising/apply'
+    | '/sharpening/apply'
+    | '/edge-detection/apply'
+    | '/segmentation/apply'
+    | '/color/apply'
+    | '/transform/apply',
+  file: File,
+  params: Record<string, unknown>,
+  outputFormat: OutputFormat,
+  jpegQuality: number,
+  signal?: AbortSignal,
+  sourceId?: string | null
+): Promise<ProcessResult> {
+  const sendWithFormData = () => {
+    const fd = buildFormData(file, params, outputFormat, jpegQuality);
+    return api.post<ProcessResult>(endpoint, fd, { signal });
+  };
+
+  const sendRequest = async () => {
+    if (sourceId) {
+      try {
+        return await api.post<ProcessResult>(
+          endpoint,
+          { sourceId, params, outputFormat, jpegQuality },
+          { signal }
+        );
+      } catch (err) {
+        if (isSourceExpiredError(err)) {
+          return sendWithFormData();
+        }
+        throw err;
+      }
+    }
+    return sendWithFormData();
+  };
+
+  let res;
+  try {
+    res = await sendRequest();
+  } catch (err) {
+    if (isTransientNetworkError(err) && !signal?.aborted) {
+      await delay(400);
+      try {
+        res = await sendRequest();
+      } catch (retryErr) {
+        if (isTransientNetworkError(retryErr)) {
+          const healthy = await probeServerHealth();
+          if (healthy) {
+            throw new Error(
+              'The connection dropped while processing this image. Please try again with a smaller kernel or image size.'
+            );
+          }
+        }
+        throw retryErr;
+      }
+    } else {
+      throw err;
+    }
+  }
+
+  const data = res.data;
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    typeof data.imageDataUrl !== 'string' ||
+    !data.outputInfo ||
+    typeof data.outputInfo.width !== 'number'
+  ) {
+    throw new Error('The image processing API returned an invalid response. Please refresh the page and try again.');
+  }
+  return data;
+}
+
+export async function analyzeImagePair(
+  reference: File,
+  target: File
+): Promise<{
+  referenceInfo: ImageInfo;
+  targetInfo: ImageInfo;
+  referenceHistogram: HistogramData;
+  targetHistogram: HistogramData;
+  metrics: QualityMetrics;
+}> {
+  const fd = new FormData();
+  fd.append('reference', reference);
+  fd.append('target', target);
+  const res = await api.post('/analysis/metrics', fd);
+  const data = res.data;
+  if (!data || typeof data !== 'object' || !data.metrics || !data.referenceInfo || !data.targetInfo) {
+    throw new Error('The analysis service returned an invalid response. Please try again.');
+  }
+  return data;
+}
+
+export async function processBatchImages(
+  files: File[],
+  moduleName: string,
+  params: Record<string, unknown>,
+  outputFormat: OutputFormat,
+  jpegQuality: number,
+  onUploadProgress?: (pct: number) => void
+): Promise<BatchProcessResponse> {
+  const fd = new FormData();
+  files.forEach((f) => fd.append('images', f));
+  fd.append('module', moduleName);
+  fd.append('params', JSON.stringify(params));
+  fd.append('outputFormat', outputFormat);
+  fd.append('jpegQuality', String(jpegQuality));
+  const res = await api.post<BatchProcessResponse>('/batch/process', fd, {
+    timeout: 180000,
+    onUploadProgress: (e) => {
+      if (e.total && onUploadProgress) {
+        onUploadProgress(Math.round((e.loaded * 100) / e.total));
+      }
+    },
+  });
+  const data = res.data;
+  if (!data || typeof data !== 'object' || !Array.isArray(data.results)) {
+    throw new Error('The batch processing service returned an invalid response. Please try again.');
+  }
+  return data;
+}
+
+export async function downloadArtifactBlob(artifactId: string): Promise<Blob> {
+  const res = await api.get<Blob>(`/artifacts/${encodeURIComponent(artifactId)}`, {
+    responseType: 'blob',
+    timeout: 60000,
+  });
+  return res.data;
+}

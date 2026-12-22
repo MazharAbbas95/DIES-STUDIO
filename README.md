@@ -1,11 +1,47 @@
-<div align="center">
+# Digital Image Enhancement System (DIES)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A full-stack Digital Image Processing studio built with React, TypeScript, Tailwind CSS, Recharts, Firebase Authentication & Firestore, and a real server-side image-processing engine (Node.js/Express + `sharp` pixel-level DSP for the live preview runtime, plus a structured Python/FastAPI + OpenCV reference backend in `backend/`).
 
-  <h1>Built with AI Studio</h2>
+## Features
+- **Authentication & Security**: Firebase Google Sign-In, email/password registration & sign-in, password reset, email verification prompt, and cryptographic ID token verification on protected `/api/v1/*` routes.
+- **Enhancement Studio**: Interactive before/after comparison slider (with side-by-side mode, zoom, and fullscreen), clipboard paste (`Ctrl+V`), brightness, contrast, exposure (EV), gamma LUT correction, saturation, sharpness, and conventional DSP presets (`Balanced`, `Strong`, `Restoration`, `Auto Correction`, `HD Upscale`).
+- **Histogram Processing**: Real grayscale & RGB 256-bin histograms via Recharts, global CDF equalization, Adaptive Histogram Equalization (AHE), CLAHE, and percentile contrast stretching.
+- **Noise Reduction**: Gaussian blur, median filter, edge-preserving bilateral filter, and patch-based Non-Local Means denoising.
+- **Image Sharpening**: Unsharp masking, Laplacian (4- and 8-neighbor), high-pass filtering, and gradient-weighted edge enhancement.
+- **Edge Detection**: Sobel, Prewitt, Roberts Cross, and 5-stage Canny (smoothing, gradients, NMS, double threshold, hysteresis) with 3-stage preview strip.
+- **Segmentation & Morphology**: Binary, binary inverse, adaptive mean, Otsu optimal thresholding, erosion, dilation, opening, and closing.
+- **Color Processing**: BT.601 grayscale, independent RGB & HSV channel decomposition with per-channel downloads, RGB gains, and HSV adjustment.
+- **Transformations**: Rotation, horizontal/vertical flips, crop coordinates, and resize with nearest-neighbor, bilinear, or bicubic interpolation.
+- **Image Analysis**: Image dimensions, format, color mode, channel statistics (mean, σ, min, max), and real full-reference MSE, PSNR, and windowed SSIM metrics.
+- **Batch Processing**: Process up to 12 images in one pipeline and download individual results or a single ZIP archive.
+- **Persistent History & Custom Presets**: Per-user Firestore storage secured with hardened `firestore.rules`.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Local Development (Live Node.js + Vite Full-Stack)
+```bash
+npm install
+npm run dev
+```
+The server starts on `http://localhost:3000`.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Running the Optional Python FastAPI Backend
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+pytest
+```
+Swagger OpenAPI documentation is available at `http://localhost:8000/docs`.
 
-</div>
+## Firestore Security Rules
+Security rules are defined in `firestore.rules` and audited with:
+```bash
+npm run lint:rules
+```
+Please review and harden the rules before sharing an application broadly.
+
+## Environment Variables
+See `.env.example` and `backend/.env.example`. Never commit private service account keys or credentials.
+
+## Enabling Email/Password Login
+Google Sign-In works immediately. To allow Email/Password registration in your Firebase project, enable **Email/Password** in Firebase Console → Authentication → Sign-in method.
