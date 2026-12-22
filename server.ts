@@ -117,10 +117,20 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+    const distIndex = path.join(distDir, 'index.html');
+    if (fs.existsSync(distIndex)) {
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(distIndex);
+      });
+    } else {
+      app.get('/', (_req, res) => {
+        res.json({ status: 'ok', service: 'dies-image-engine', mode: 'api-only' });
+      });
+      app.use((_req, res) => {
+        res.status(404).json({ error: 'Not found. Use /api/v1/* endpoints.' });
+      });
+    }
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {

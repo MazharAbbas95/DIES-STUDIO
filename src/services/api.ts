@@ -10,8 +10,15 @@ import type {
   SampleImage,
 } from '../types/dies';
 
+const rawApiBase = String(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+const apiBaseURL = rawApiBase
+  ? rawApiBase.endsWith('/api/v1')
+    ? rawApiBase
+    : `${rawApiBase}/api/v1`
+  : '/api/v1';
+
 export const api = axios.create({
-  baseURL: '/api/v1',
+  baseURL: apiBaseURL,
   timeout: 60000,
 });
 
