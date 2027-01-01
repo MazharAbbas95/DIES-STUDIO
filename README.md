@@ -51,11 +51,31 @@ See `.env.example` and `backend/.env.example`. Never commit private service acco
 ## Enabling Email/Password Login
 Google Sign-In works immediately. To allow Email/Password registration in your Firebase project, enable **Email/Password** in Firebase Console → Authentication → Sign-in method.
 
-## Polar Billing Webhook (Pro plan)
+## Polar Billing (Pro plan)
+
+Plan resolution is live from Polar — no Firebase service account needed:
+
+1. Polar dashboard → Settings → Developers → Access tokens → create an
+   organization access token with scopes `customers:read` and
+   `subscriptions:read`.
+2. Set it as Render env `POLAR_ACCESS_TOKEN` (server-only, never frontend).
+
+On sign-in the client calls `GET /api/plan` with the Firebase ID token;
+the server matches the token email to a Polar customer (falling back to
+the `reference_id=<uid>` metadata the pricing-page checkout link appends,
+alongside `customer_email`) and returns `pro` for an active/trialing
+subscription, otherwise `free`. Answers are cached 5 minutes per user
+(server and sessionStorage). If `POLAR_ACCESS_TOKEN` is missing or Polar
+is unreachable the endpoint returns `plan: null` and the client falls
+back to the Firestore `profile.plan`.
+
+### Optional: webhook → Firestore sync
+
 Endpoint: `POST /api/webhooks/polar` on the Render backend
 (production: `https://dies-studio.onrender.com/api/webhooks/polar`).
+This is optional belt-and-braces; without the env below it verifies the
+signature (if a secret is set), logs, and acks 200 as a no-op.
 
-Setup:
 1. Polar dashboard → Settings → Webhooks → Add endpoint with the URL above.
    Subscribe to: `subscription.created`, `subscription.active`,
    `subscription.canceled`, `subscription.revoked`, `order.paid`.
@@ -67,7 +87,6 @@ Setup:
    `polarCustomerId` / `polarSubscriptionId` profile fields; clients still
    cannot change `plan` themselves).
 
-The pricing page appends `customer_email` and `reference_id=<uid>` to the
-Polar checkout link; the webhook matches by `reference_id` first, then email,
-and sets `users/{uid}.plan` to `pro` on activation and back to `free` when
-the subscription is revoked/ended.
+With both env vars set, the webhook matches by `reference_id` first, then
+email, and sets `users/{uid}.plan` to `pro` on activation and back to
+`free` when the subscription is revoked/ended.
