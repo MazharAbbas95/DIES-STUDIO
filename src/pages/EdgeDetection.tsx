@@ -5,9 +5,9 @@ import { BeforeAfterViewer } from '../components/comparison/BeforeAfterViewer';
 import { ImageUploadZone } from '../components/upload/ImageUploadZone';
 import { SliderControl } from '../components/controls/SliderControl';
 import { ExportBar } from '../components/controls/ExportBar';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { estimateProcessingMs, useWorkspace } from '../context/WorkspaceContext';
 import { useAuth } from '../context/AuthContext';
-import { extractApiError, processImageEndpoint } from '../services/api';
+import { extractApiError, isCanceledError, processImageEndpoint } from '../services/api';
 import { recordProcessingHistory } from '../services/firestoreService';
 import { summarizeParams } from '../utils/download';
 
@@ -42,8 +42,10 @@ export function EdgeDetection() {
     originalUrl,
     processedResult,
     setProcessedResult,
+    originalInfo,
     isProcessing,
-    setIsProcessing,
+    beginProcessing,
+    endProcessing,
     outputFormat,
     jpegQuality,
     notify,
@@ -86,7 +88,8 @@ export function EdgeDetection() {
       notify('info', 'Upload an image', 'Select an image or sample first.');
       return;
     }
-    setIsProcessing(true);
+    const signal = beginProcessing('Edge detection', estimateProcessingMs('standard', originalInfo));
+    if (!signal) return;
     const params =
       method === 'canny' ? { method, lowThreshold, highThreshold, sigma } : { method, threshold };
     try {
@@ -96,7 +99,7 @@ export function EdgeDetection() {
         params,
         outputFormat,
         jpegQuality,
-        undefined,
+        signal,
         sourceId
       );
       setProcessedResult(res);
@@ -121,9 +124,16 @@ export function EdgeDetection() {
         }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
-      notify('error', 'Edge detection failed', extractApiError(err));
+      if (isCanceledError(err)) {
+        notify('info', 'Processing canceled');
+      } else {
+        notify('error', 'Edge detection failed', extractApiError(err), {
+          label: 'Retry',
+          onClick: () => void apply(),
+        });
+      }
     } finally {
-      setIsProcessing(false);
+      endProcessing();
     }
   };
 

@@ -63,6 +63,13 @@ function buildFormData(
   return fd;
 }
 
+export function isCanceledError(err: unknown): boolean {
+  return (
+    (axios.isAxiosError(err) && err.code === 'ERR_CANCELED') ||
+    (err instanceof Error && err.name === 'CanceledError')
+  );
+}
+
 export function extractApiError(err: unknown): string {
   if (axios.isAxiosError(err)) {
     const serverMsg = (err.response?.data as { error?: string } | undefined)?.error;
@@ -214,7 +221,8 @@ export async function processImageEndpoint(
 
 export async function analyzeImagePair(
   reference: File,
-  target: File
+  target: File,
+  signal?: AbortSignal
 ): Promise<{
   referenceInfo: ImageInfo;
   targetInfo: ImageInfo;
@@ -225,7 +233,7 @@ export async function analyzeImagePair(
   const fd = new FormData();
   fd.append('reference', reference);
   fd.append('target', target);
-  const res = await api.post('/analysis/metrics', fd);
+  const res = await api.post('/analysis/metrics', fd, { signal });
   const data = res.data;
   if (!data || typeof data !== 'object' || !data.metrics || !data.referenceInfo || !data.targetInfo) {
     throw new Error('The analysis service returned an invalid response. Please try again.');
@@ -239,7 +247,8 @@ export async function processBatchImages(
   params: Record<string, unknown>,
   outputFormat: OutputFormat,
   jpegQuality: number,
-  onUploadProgress?: (pct: number) => void
+  onUploadProgress?: (pct: number) => void,
+  signal?: AbortSignal
 ): Promise<BatchProcessResponse> {
   const fd = new FormData();
   files.forEach((f) => fd.append('images', f));
@@ -248,6 +257,7 @@ export async function processBatchImages(
   fd.append('outputFormat', outputFormat);
   fd.append('jpegQuality', String(jpegQuality));
   const res = await api.post<BatchProcessResponse>('/batch/process', fd, {
+    signal,
     timeout: 180000,
     onUploadProgress: (e) => {
       if (e.total && onUploadProgress) {
@@ -273,7 +283,8 @@ export async function fetchCompressionFormats(): Promise<CompressionFormat[]> {
 export async function compressImages(
   files: File[],
   options: CompressionOptions,
-  onUploadProgress?: (pct: number) => void
+  onUploadProgress?: (pct: number) => void,
+  signal?: AbortSignal
 ): Promise<CompressionBatchResponse> {
   const fd = new FormData();
   files.forEach((file) => fd.append('images', file));
@@ -290,6 +301,7 @@ export async function compressImages(
   fd.append('preserveMetadata', String(options.preserveMetadata));
 
   const res = await api.post<CompressionBatchResponse>('/compression/process', fd, {
+    signal,
     timeout: 300000,
     onUploadProgress: (event) => {
       if (event.total && onUploadProgress) {

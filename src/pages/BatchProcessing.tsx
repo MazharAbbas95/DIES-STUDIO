@@ -2,9 +2,9 @@ import React, { useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { Archive, CheckCircle2, Download, Loader2, Trash2, Upload, XCircle } from 'lucide-react';
 import { ModuleHeader } from '../components/common/ModuleHeader';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { estimateProcessingMs, useWorkspace } from '../context/WorkspaceContext';
 import { useAuth } from '../context/AuthContext';
-import { downloadArtifactBlob, extractApiError, processBatchImages } from '../services/api';
+import { downloadArtifactBlob, extractApiError, isCanceledError, processBatchImages } from '../services/api';
 import { recordProcessingHistory } from '../services/firestoreService';
 import { downloadDataUrl, formatBytes, isSupportedImageFile } from '../utils/download';
 import type { BatchProcessResponse, OutputFormat } from '../types/dies';
@@ -21,7 +21,7 @@ const OPERATIONS = [
 
 export function BatchProcessing() {
   const { user } = useAuth();
-  const { notify } = useWorkspace();
+  const { notify, beginProcessing, endProcessing } = useWorkspace();
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [files, setFiles] = useState<File[]>([]);
@@ -121,10 +121,12 @@ export function BatchProcessing() {
   const runBatch = async () => {
     if (files.length === 0) return;
     const op = OPERATIONS.find((o) => o.id === selectedOp)!;
+    const signal = beginProcessing(`Batch processing (${files.length} images)`, estimateProcessingMs('batch', null, files.length));
+    if (!signal) return;
     setRunning(true);
     setUploadPct(0);
     try {
-      const res = await processBatchImages(files, op.id, op.params, format, quality, setUploadPct);
+      const res = await processBatchImages(files, op.id, op.params, format, quality, setUploadPct, signal);
       const safeResults = Array.isArray(res.results) ? res.results : [];
       setBatchResult({ ...res, results: safeResults });
       notify('success', 'Batch complete', `${res.completed ?? 0} succeeded, ${res.failed ?? 0} failed`);
@@ -143,8 +145,16 @@ export function BatchProcessing() {
         }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
-      notify('error', 'Batch processing failed', extractApiError(err));
+      if (isCanceledError(err)) {
+        notify('info', 'Batch canceled');
+      } else {
+        notify('error', 'Batch processing failed', extractApiError(err), {
+          label: 'Retry',
+          onClick: () => void runBatch(),
+        });
+      }
     } finally {
+      endProcessing();
       setRunning(false);
     }
   };

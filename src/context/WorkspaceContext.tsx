@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { extractApiError, fetchSamples, inspectImage } from '../services/api';
 import { isSupportedImageFile } from '../utils/download';
+import { clearWorkspaceImage, loadWorkspaceImage, saveWorkspaceImage } from '../utils/imageStore';
 import { useAuth } from './AuthContext';
 import type {
   HistogramData,
@@ -26,6 +27,10 @@ interface WorkspaceContextValue {
   isInspecting: boolean;
   isProcessing: boolean;
   setIsProcessing: (v: boolean) => void;
+  processingState: { label: string; startedAt: number; estimateMs: number } | null;
+  beginProcessing: (label: string, estimateMs?: number) => AbortSignal | null;
+  endProcessing: () => void;
+  cancelProcessing: () => void;
   setProcessedResult: (res: ProcessResult | null) => void;
   loadFile: (file: File) => Promise<void>;
   loadSample: (sample: SampleImage) => Promise<void>;
@@ -35,7 +40,7 @@ interface WorkspaceContextValue {
   jpegQuality: number;
   setJpegQuality: (q: number) => void;
   toasts: ToastNotice[];
-  notify: (type: ToastNotice['type'], title: string, message?: string) => void;
+  notify: (type: ToastNotice['type'], title: string, message?: string, action?: ToastNotice['action']) => void;
   dismissToast: (id: string) => void;
   recentNotifications: ToastNotice[];
   clearNotifications: () => void;
@@ -46,6 +51,13 @@ interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 const MAX_CLIENT_BYTES = 12 * 1024 * 1024;
+
+/** Rough server-time estimate for the processing banner (honest ballpark). */
+export function estimateProcessingMs(kind: 'standard' | 'heavy' | 'batch', info?: ImageInfo | null, count = 1): number {
+  const megapixels = info ? Math.max(0.2, (info.width * info.height) / 1_000_000) : 1;
+  const perMp = kind === 'heavy' ? 9000 : kind === 'batch' ? 4000 : 3000;
+  return Math.round(Math.max(2000, perMp * megapixels * count));
+}
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const { user, profile, savePreferences } = useAuth();
@@ -64,6 +76,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isInspecting, setIsInspecting] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [processingState, setProcessingState] = useState<{
+    label: string;
+    startedAt: number;
+    estimateMs: number;
+  } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const restoredRef = useRef(false);
 
   const [outputFormat, setOutputFormat] = useState<OutputFormat>('png');
   const [jpegQuality, setJpegQuality] = useState(92);
@@ -112,24 +131,47 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const notify = useCallback(
-    (type: ToastNotice['type'], title: string, message?: string) => {
+    (type: ToastNotice['type'], title: string, message?: string, action?: ToastNotice['action']) => {
       const item: ToastNotice = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         type,
         title,
         message,
+        action,
       };
       setToasts((prev) => [...prev.slice(-3), item]);
       setRecentNotifications((prev) => [item, ...prev].slice(0, 12));
-      setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== item.id));
-      }, 4200);
+      setTimeout(
+        () => {
+          setToasts((prev) => prev.filter((t) => t.id !== item.id));
+        },
+        action ? 10000 : 4200
+      );
     },
     []
   );
 
   const clearNotifications = useCallback(() => {
     setRecentNotifications([]);
+  }, []);
+
+  const beginProcessing = useCallback((label: string, estimateMs = 4000): AbortSignal | null => {
+    if (abortRef.current) return null; // already running — block duplicate submits
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setIsProcessing(true);
+    setProcessingState({ label, startedAt: Date.now(), estimateMs });
+    return controller.signal;
+  }, []);
+
+  const endProcessing = useCallback(() => {
+    abortRef.current = null;
+    setIsProcessing(false);
+    setProcessingState(null);
+  }, []);
+
+  const cancelProcessing = useCallback(() => {
+    abortRef.current?.abort();
   }, []);
 
   const setTheme = useCallback(
@@ -158,6 +200,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setOriginalHistogram(null);
     setProcessedResult(null);
     setUploadProgress(0);
+    clearWorkspaceImage().catch(() => {});
   }, []);
 
   const loadFile = useCallback(
@@ -199,6 +242,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setOriginalInfo(res.info);
         setOriginalHistogram(res.histogram);
         setUploadProgress(100);
+        saveWorkspaceImage(file).catch(() => {});
         notify('success', 'Image loaded', `${file.name} (${res.info.width}×${res.info.height})`);
       } catch (err) {
         if (requestId !== inspectRequestIdRef.current) return;
@@ -228,6 +272,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [loadFile, notify]
   );
 
+  // Restore the workspace image after a reload / direct module navigation.
+  useEffect(() => {
+    if (!user || restoredRef.current || sourceFile) return;
+    restoredRef.current = true;
+    loadWorkspaceImage()
+      .then((file) => {
+        if (file) return loadFile(file);
+      })
+      .catch(() => {});
+  }, [user, sourceFile, loadFile]);
+
   useEffect(() => {
     return () => {
       if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
@@ -251,6 +306,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         isInspecting,
         isProcessing,
         setIsProcessing,
+        processingState,
+        beginProcessing,
+        endProcessing,
+        cancelProcessing,
         setProcessedResult,
         loadFile,
         loadSample,

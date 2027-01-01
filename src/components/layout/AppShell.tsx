@@ -4,6 +4,7 @@ import { MailCheck, RefreshCw } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { ToastContainer } from '../common/ToastContainer';
+import { ProcessingBanner } from '../common/ProcessingBanner';
 import { useAuth } from '../../context/AuthContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
 
@@ -65,6 +66,8 @@ export function AppShell() {
             </div>
           </div>
         )}
+
+        <ProcessingBanner />
 
         <main className="min-w-0 flex-1 px-4 pb-6 lg:px-5">
           <Outlet />
