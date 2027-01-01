@@ -40,7 +40,7 @@ export function ProcessingBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="mx-4 mb-3 rounded-2xl border border-[#D8DCF5] bg-white px-4 py-3 shadow-sm lg:mx-5 dark:border-[#2C3240] dark:bg-[#171A21]"
+      className="sticky top-[68px] z-40 mx-4 mb-3 rounded-2xl border border-[#D8DCF5] bg-white px-4 py-3 shadow-md lg:mx-5 dark:border-[#2C3240] dark:bg-[#171A21]"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#4F5CEB]" aria-hidden />

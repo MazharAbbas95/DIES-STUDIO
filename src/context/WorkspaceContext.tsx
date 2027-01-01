@@ -25,6 +25,7 @@ interface WorkspaceContextValue {
   processedResult: ProcessResult | null;
   uploadProgress: number;
   isInspecting: boolean;
+  isRestoringImage: boolean;
   isProcessing: boolean;
   setIsProcessing: (v: boolean) => void;
   processingState: { label: string; startedAt: number; estimateMs: number } | null;
@@ -32,7 +33,7 @@ interface WorkspaceContextValue {
   endProcessing: () => void;
   cancelProcessing: () => void;
   setProcessedResult: (res: ProcessResult | null) => void;
-  loadFile: (file: File) => Promise<void>;
+  loadFile: (file: File, opts?: { restored?: boolean }) => Promise<void>;
   loadSample: (sample: SampleImage) => Promise<void>;
   clearImage: () => void;
   outputFormat: OutputFormat;
@@ -75,6 +76,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [processedResult, setProcessedResult] = useState<ProcessResult | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isInspecting, setIsInspecting] = useState(false);
+  const [isRestoringImage, setIsRestoringImage] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingState, setProcessingState] = useState<{
     label: string;
@@ -204,7 +206,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadFile = useCallback(
-    async (file: File) => {
+    async (file: File, opts?: { restored?: boolean }) => {
       if (!isSupportedImageFile(file)) {
         notify('error', 'Unsupported format', 'Please select a JPEG, PNG, or WebP image.');
         return;
@@ -230,6 +232,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setProcessedResult(null);
       setIsInspecting(true);
       setUploadProgress(10);
+      // Persist immediately, before server inspection: a reload during a
+      // slow/cold-start inspect must not lose the image.
+      saveWorkspaceImage(file).catch(() => {});
 
       try {
         const res = await inspectImage(file, (pct) => {
@@ -242,12 +247,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setOriginalInfo(res.info);
         setOriginalHistogram(res.histogram);
         setUploadProgress(100);
-        saveWorkspaceImage(file).catch(() => {});
         notify('success', 'Image loaded', `${file.name} (${res.info.width}×${res.info.height})`);
       } catch (err) {
         if (requestId !== inspectRequestIdRef.current) return;
-        clearImage();
-        notify('error', 'Inspection failed', extractApiError(err));
+        if (opts?.restored) {
+          // Keep the restored image visible and stored; the server may
+          // just be waking up. Processing will retry the server anyway.
+          notify('error', 'Image restored, server unreachable', extractApiError(err));
+        } else {
+          clearImage();
+          notify('error', 'Inspection failed', extractApiError(err));
+        }
       } finally {
         if (requestId === inspectRequestIdRef.current) {
           setIsInspecting(false);
@@ -273,15 +283,23 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Restore the workspace image after a reload / direct module navigation.
+  // Runs once on mount without waiting for auth (the image is local), and
+  // never overwrites an image the user loaded in the meantime.
+  const sourceFileRef = useRef<File | null>(null);
   useEffect(() => {
-    if (!user || restoredRef.current || sourceFile) return;
+    sourceFileRef.current = sourceFile;
+  }, [sourceFile]);
+
+  useEffect(() => {
+    if (restoredRef.current) return;
     restoredRef.current = true;
     loadWorkspaceImage()
       .then((file) => {
-        if (file) return loadFile(file);
+        if (file && !sourceFileRef.current) return loadFile(file, { restored: true });
       })
-      .catch(() => {});
-  }, [user, sourceFile, loadFile]);
+      .catch(() => {})
+      .finally(() => setIsRestoringImage(false));
+  }, [loadFile]);
 
   useEffect(() => {
     return () => {
@@ -304,6 +322,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         processedResult,
         uploadProgress,
         isInspecting,
+        isRestoringImage,
         isProcessing,
         setIsProcessing,
         processingState,
