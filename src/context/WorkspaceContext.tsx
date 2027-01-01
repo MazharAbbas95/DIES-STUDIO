@@ -53,10 +53,13 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 const MAX_CLIENT_BYTES = 12 * 1024 * 1024;
 
-/** Rough server-time estimate for the processing banner (honest ballpark). */
+/** Rough server-time estimate for the processing banner (honest ballpark).
+ *  'heavy' (NLM) calibrated to live Render measurements 2027-01-01:
+ *  18.8–19.2s for a 1200×896 (1.08 MP) image at full resolution,
+ *  i.e. ~18s per megapixel on the production server CPU. */
 export function estimateProcessingMs(kind: 'standard' | 'heavy' | 'batch', info?: ImageInfo | null, count = 1): number {
   const megapixels = info ? Math.max(0.2, (info.width * info.height) / 1_000_000) : 1;
-  const perMp = kind === 'heavy' ? 9000 : kind === 'batch' ? 4000 : 3000;
+  const perMp = kind === 'heavy' ? 18000 : kind === 'batch' ? 4000 : 3000;
   return Math.round(Math.max(2000, perMp * megapixels * count));
 }
 
