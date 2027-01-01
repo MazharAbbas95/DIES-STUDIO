@@ -14,6 +14,7 @@ import { ModuleHeader } from '../components/common/ModuleHeader';
 import { estimateProcessingMs, useWorkspace } from '../context/WorkspaceContext';
 import { useAuth } from '../context/AuthContext';
 import { recordProcessingHistory } from '../services/firestoreService';
+import { PLAN_LIMITS } from '../config/plans';
 import {
   compressImages,
   isCanceledError,
@@ -32,7 +33,7 @@ import type {
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_BATCH_BYTES = 100 * 1024 * 1024;
-const MAX_FILES = 10;
+const MAX_FILES_PRO = 10;
 
 interface QueueItem {
   id: string;
@@ -73,7 +74,8 @@ function ResultMetric({ label, value, accent = false }: { label: string; value: 
 }
 
 export function ImageCompression() {
-  const { notify, beginProcessing, endProcessing } = useWorkspace();
+  const { notify, beginProcessing, endProcessing, plan } = useWorkspace();
+  const MAX_FILES = PLAN_LIMITS[plan].compressionMaxFiles;
   const { user } = useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
   const [queue, setQueue] = useState<QueueItem[]>([]);
@@ -111,7 +113,10 @@ export function ImageCompression() {
       let totalBytes = next.reduce((sum, item) => sum + item.file.size, 0);
       for (const file of accepted) {
         if (next.length >= MAX_FILES) {
-          notify('info', 'Batch limit reached', `Compress up to ${MAX_FILES} images at a time.`);
+          notify('info', plan === 'free' ? 'Free plan compression limit' : 'Batch limit reached',
+            plan === 'free'
+              ? `Free plan compresses up to ${MAX_FILES} images at a time. Upgrade to Pro for up to ${MAX_FILES_PRO} — see Pricing.`
+              : `Compress up to ${MAX_FILES} images at a time.`);
           break;
         }
         if (totalBytes + file.size > MAX_BATCH_BYTES) {
@@ -291,7 +296,7 @@ export function ImageCompression() {
             </div>
             <p className="text-sm font-semibold text-[#14171F] dark:text-[#F1F3F7]">Drop images here or browse</p>
             <p className="mt-1 text-xs text-[#666D7A] dark:text-[#9CA3AF]">
-              JPEG, PNG, WebP · up to 50 MB each · 10 files and 100 MB total
+              JPEG, PNG, WebP · up to 50 MB each · {MAX_FILES} files and 100 MB total
             </p>
             <button
               type="button"

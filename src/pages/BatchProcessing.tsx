@@ -6,6 +6,7 @@ import { estimateProcessingMs, useWorkspace } from '../context/WorkspaceContext'
 import { useAuth } from '../context/AuthContext';
 import { downloadArtifactBlob, extractApiError, isCanceledError, processBatchImages } from '../services/api';
 import { recordProcessingHistory } from '../services/firestoreService';
+import { PLAN_LIMITS } from '../config/plans';
 import { downloadDataUrl, formatBytes, isSupportedImageFile } from '../utils/download';
 import type { BatchProcessResponse, OutputFormat } from '../types/dies';
 
@@ -21,7 +22,8 @@ const OPERATIONS = [
 
 export function BatchProcessing() {
   const { user } = useAuth();
-  const { notify, beginProcessing, endProcessing } = useWorkspace();
+  const { notify, beginProcessing, endProcessing, plan } = useWorkspace();
+  const maxFiles = PLAN_LIMITS[plan].batchMaxFiles;
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [files, setFiles] = useState<File[]>([]);
@@ -40,7 +42,16 @@ export function BatchProcessing() {
     if (valid.length < incoming.length) {
       notify('info', 'Some files skipped', 'Only JPEG, PNG, and WebP images are supported.');
     }
-    setFiles((prev) => [...prev, ...valid].slice(0, 12));
+    setFiles((prev) => {
+      const next = [...prev, ...valid];
+      if (next.length > maxFiles) {
+        notify('info', plan === 'free' ? 'Free plan batch limit' : 'Batch limit reached',
+          plan === 'free'
+            ? `Free plan processes up to ${maxFiles} images per batch. Upgrade to Pro for up to ${PLAN_LIMITS.pro.batchMaxFiles} — see Pricing.`
+            : `Batch is limited to ${maxFiles} images.`);
+      }
+      return next.slice(0, maxFiles);
+    });
     setBatchResult(null);
     zipBlobRef.current = null;
   };

@@ -7,6 +7,7 @@ import { WorkspaceProvider } from './context/WorkspaceContext';
 import { AppShell } from './components/layout/AppShell';
 import { Login, Register } from './pages/AuthPages';
 import { Landing } from './pages/Landing';
+import { Pricing } from './pages/Pricing';
 import { Dashboard } from './pages/Dashboard';
 import { EnhancementStudio } from './pages/EnhancementStudio';
 import { HistogramProcessing } from './pages/HistogramProcessing';
@@ -72,6 +73,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/compression': 'Image Compression',
   '/history': 'Processing History',
   '/settings': 'Settings',
+  '/pricing': 'Pricing',
   '/login': 'Sign In',
   '/register': 'Create Account',
 };
@@ -96,6 +98,7 @@ export default function App() {
             <PageTitle />
             <Routes>
               <Route path="/" element={<HomeRoute />} />
+              <Route path="/pricing" element={<Pricing />} />
               <Route
                 path="/login"
                 element={

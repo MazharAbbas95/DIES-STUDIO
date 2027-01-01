@@ -3,6 +3,8 @@ import { extractApiError, fetchSamples, inspectImage } from '../services/api';
 import { isSupportedImageFile } from '../utils/download';
 import { clearWorkspaceImage, loadWorkspaceImage, saveWorkspaceImage } from '../utils/imageStore';
 import { useAuth } from './AuthContext';
+import { PLAN_LIMITS, planOf, type PlanId } from '../config/plans';
+import { countTodayOperations } from '../services/firestoreService';
 import type {
   HistogramData,
   ImageInfo,
@@ -45,6 +47,9 @@ interface WorkspaceContextValue {
   dismissToast: (id: string) => void;
   recentNotifications: ToastNotice[];
   clearNotifications: () => void;
+  plan: PlanId;
+  todayOps: number | null;
+  dailyLimit: number | null;
   reapplyRequest: { module: string; parameters: Record<string, unknown> } | null;
   setReapplyRequest: (req: { module: string; parameters: Record<string, unknown> } | null) => void;
 }
@@ -87,6 +92,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     estimateMs: number;
   } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const plan = planOf(profile);
+  const dailyLimit = PLAN_LIMITS[plan].dailyOperations;
+  const [todayOps, setTodayOps] = useState<number | null>(null);
+  const todayOpsRef = useRef<number | null>(null);
+  useEffect(() => { todayOpsRef.current = todayOps; }, [todayOps]);
+  useEffect(() => {
+    if (!user?.emailVerified) { setTodayOps(null); return; }
+    countTodayOperations().then(setTodayOps).catch(() => setTodayOps(null));
+  }, [user?.uid, user?.emailVerified]);
   const restoredRef = useRef(false);
 
   const [outputFormat, setOutputFormat] = useState<OutputFormat>('png');
@@ -162,12 +176,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const beginProcessing = useCallback((label: string, estimateMs = 4000): AbortSignal | null => {
     if (abortRef.current) return null; // already running — block duplicate submits
+    // Free-plan daily limit (client-side enforcement; see PR notes).
+    if (dailyLimit !== null && todayOpsRef.current !== null && todayOpsRef.current >= dailyLimit) {
+      notify('info', 'Daily free limit reached',
+        `You have used ${todayOpsRef.current}/${dailyLimit} free operations today. Upgrade to Pro for unlimited operations — see Pricing.`);
+      return null;
+    }
+    if (todayOpsRef.current !== null) setTodayOps(todayOpsRef.current + 1);
     const controller = new AbortController();
     abortRef.current = controller;
     setIsProcessing(true);
     setProcessingState({ label, startedAt: Date.now(), estimateMs });
     return controller.signal;
-  }, []);
+  }, [dailyLimit, notify]);
 
   const endProcessing = useCallback(() => {
     abortRef.current = null;
@@ -345,6 +366,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         dismissToast,
         recentNotifications,
         clearNotifications,
+        plan,
+        todayOps,
+        dailyLimit,
         reapplyRequest,
         setReapplyRequest,
       }}
