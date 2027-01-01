@@ -23,8 +23,23 @@ export function Pricing() {
   const [waitlistState, setWaitlistState] = useState<'idle' | 'saving' | 'done' | 'error'>('idle');
   const [waitlistError, setWaitlistError] = useState('');
 
-  const submitWaitlist = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Prefill Polar checkout with the signed-in user's email and stamp our uid
+  // as reference_id (copied to subscription metadata) so the webhook can
+  // match the payment to this account.
+  const checkoutUrl = (() => {
+    if (!PRO_CHECKOUT_URL) return '';
+    try {
+      const url = new URL(PRO_CHECKOUT_URL);
+      const userEmail = profile?.email || user?.email;
+      if (userEmail) url.searchParams.set('customer_email', userEmail);
+      if (user?.uid) url.searchParams.set('reference_id', user.uid);
+      return url.toString();
+    } catch {
+      return PRO_CHECKOUT_URL;
+    }
+  })();
+
+  const submitWaitlist = async (e: React.FormEvent) => {    e.preventDefault();
     setWaitlistState('saving');
     try {
       await joinProWaitlist(email);
@@ -97,8 +112,8 @@ export function Pricing() {
               ))}
             </ul>
 
-            {plan === 'pro' ? null : PRO_CHECKOUT_URL ? (
-              <a href={PRO_CHECKOUT_URL} className="mt-6 block rounded-xl bg-[#4F5CEB] px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-[#404CD6]">
+            {plan === 'pro' ? null : checkoutUrl ? (
+              <a href={checkoutUrl} className="mt-6 block rounded-xl bg-[#4F5CEB] px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-[#404CD6]">
                 Upgrade to Pro
               </a>
             ) : waitlistState === 'done' ? (

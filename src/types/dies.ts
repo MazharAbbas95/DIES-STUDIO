@@ -135,6 +135,9 @@ export interface UserProfile {
   theme: 'light' | 'dark';
   /** Billing plan; absent = free. Only set server/admin-side, never by client. */
   plan?: 'free' | 'pro';
+  /** Set by Polar webhook (server-side only). */
+  polarCustomerId?: string;
+  polarSubscriptionId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
