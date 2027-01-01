@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, Play } from 'lucide-react';
+import { Loader2, Play, TriangleAlert } from 'lucide-react';
 import { ModuleHeader } from '../components/common/ModuleHeader';
 import { BeforeAfterViewer } from '../components/comparison/BeforeAfterViewer';
 import { ImageUploadZone } from '../components/upload/ImageUploadZone';
@@ -198,13 +198,6 @@ export function NoiseReduction() {
             <p className="mt-2.5 text-xs leading-relaxed text-[#5C6370] dark:text-[#9CA3AF]">
               {activeInfo.desc}
             </p>
-            {method === 'nlm' && (
-              <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                Non-Local Means is the slowest filter — full-resolution output, typically about{' '}
-                {Math.max(2, Math.round(estimateProcessingMs('heavy', originalInfo) / 1000))}s for this
-                image size. You can cancel while it runs.
-              </p>
-            )}
           </div>
 
           <div className="space-y-4 border-t border-[#ECEEF2] pt-3 dark:border-[#262B36]">
@@ -278,6 +271,20 @@ export function NoiseReduction() {
               </>
             )}
           </div>
+
+          {method === 'nlm' && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <p>
+                <strong>Slow filter:</strong> Non-Local Means keeps full resolution and typically
+                takes about {Math.max(2, Math.round(estimateProcessingMs('heavy', originalInfo) / 1000))}s
+                for this image size. A progress banner with a Cancel button appears while it runs.
+              </p>
+            </div>
+          )}
 
           <button
             type="button"

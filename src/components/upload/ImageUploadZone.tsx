@@ -9,7 +9,7 @@ interface ImageUploadZoneProps {
 }
 
 export function ImageUploadZone({ compact = false, className = '' }: ImageUploadZoneProps) {
-  const { sourceFile, originalInfo, uploadProgress, isInspecting, loadFile, clearImage } = useWorkspace();
+  const { sourceFile, originalInfo, uploadProgress, isInspecting, isRestoringImage, loadFile, clearImage } = useWorkspace();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragActive, setDragActive] = useState(false);
 
@@ -116,7 +116,11 @@ export function ImageUploadZone({ compact = false, className = '' }: ImageUpload
         <Upload className="h-5 w-5" />
       </div>
       <p className="text-sm font-semibold text-[#14171F] dark:text-[#F1F3F7]">
-        {isInspecting ? 'Validating & reading pixels...' : 'Upload an image'}
+        {isInspecting
+          ? 'Validating & reading pixels...'
+          : isRestoringImage && !sourceFile
+            ? 'Restoring your image…'
+            : 'Upload an image'}
       </p>
       <p className="mt-1 text-xs text-[#4E5563] dark:text-[#9CA3AF]">
         Drag &amp; drop, click to browse, or press Ctrl+V · JPEG, PNG, WebP (max 12 MB)
