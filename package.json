@@ -11,7 +11,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:compression": "tsx --test server/compression.test.ts",
-    "lint:rules": "eslint firestore.rules"
+    "lint:rules": "eslint firestore.rules",
+    "test:plan": "tsx --test server/polarPlan.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

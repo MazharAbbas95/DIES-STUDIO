@@ -13,3 +13,9 @@ services:
         value: https://dies-studio.vercel.app
       - key: ALLOWED_ORIGINS
         sync: false
+      - key: POLAR_ACCESS_TOKEN
+        sync: false
+      - key: POLAR_WEBHOOK_SECRET
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false

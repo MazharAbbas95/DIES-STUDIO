@@ -5,6 +5,8 @@ import fs from 'fs';
 import dotenv from 'dotenv';
 import { createApiRouter } from './server/routes.ts';
 import { polarWebhookHandler } from './server/polarWebhook.ts';
+import { planHandler } from './server/polarPlan.ts';
+import { requireFirebaseAuth } from './server/auth.ts';
 
 dotenv.config();
 
@@ -83,6 +85,10 @@ async function startServer() {
   // Polar webhook needs the raw body for signature verification, so it is
   // mounted before the JSON parser.
   app.post('/api/webhooks/polar', express.raw({ type: 'application/json', limit: '1mb' }), polarWebhookHandler);
+
+  // Current plan resolved live from Polar (no Firebase service account
+  // needed); the client falls back to Firestore profile.plan on plan:null.
+  app.get('/api/plan', requireFirebaseAuth, planHandler);
 
   app.use(express.json({ limit: '2mb' }));
 

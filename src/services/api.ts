@@ -322,3 +322,20 @@ export async function downloadArtifactBlob(artifactId: string): Promise<Blob> {
   });
   return res.data;
 }
+
+/**
+ * Resolve the plan live from Polar via GET /api/plan (the API base is
+ * .../api/v1, the plan endpoint lives at .../api/plan). The axios
+ * interceptor attaches the Firebase ID token. Returns null when the
+ * server cannot decide (Polar token unconfigured / unreachable) so the
+ * caller falls back to the Firestore profile plan.
+ */
+export async function fetchPolarPlan(): Promise<'pro' | 'free' | null> {
+  try {
+    const planUrl = `${apiBaseURL.replace(/\/api\/v1$/, '')}/api/plan`;
+    const res = await api.get<{ plan?: unknown }>(planUrl, { timeout: 20000 });
+    return res.data?.plan === 'pro' || res.data?.plan === 'free' ? res.data.plan : null;
+  } catch {
+    return null;
+  }
+}

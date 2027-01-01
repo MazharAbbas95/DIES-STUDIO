@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { extractApiError, fetchSamples, inspectImage } from '../services/api';
+import { extractApiError, fetchPolarPlan, fetchSamples, inspectImage } from '../services/api';
 import { isSupportedImageFile } from '../utils/download';
 import { clearWorkspaceImage, loadWorkspaceImage, saveWorkspaceImage } from '../utils/imageStore';
 import { useAuth } from './AuthContext';
@@ -92,7 +92,36 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     estimateMs: number;
   } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const plan = planOf(profile);
+  // Effective plan: Polar (via GET /api/plan) wins when it gives a
+  // definitive answer; otherwise the Firestore profile plan is used.
+  const [polarPlan, setPolarPlan] = useState<PlanId | null>(null);
+  useEffect(() => {
+    if (!user?.uid || !user.emailVerified) { setPolarPlan(null); return; }
+    const uid = user.uid;
+    const cacheKey = `dies-polar-plan:${uid}`;
+    try {
+      const cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null') as
+        | { plan?: string; ts?: number }
+        | null;
+      if (cached && (cached.plan === 'pro' || cached.plan === 'free')
+          && typeof cached.ts === 'number' && Date.now() - cached.ts < 5 * 60_000) {
+        setPolarPlan(cached.plan);
+        return;
+      }
+    } catch { /* sessionStorage unavailable; fetch below */ }
+    let cancelled = false;
+    fetchPolarPlan().then((resolved) => {
+      if (cancelled) return;
+      setPolarPlan(resolved);
+      if (resolved) {
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify({ plan: resolved, ts: Date.now() }));
+        } catch { /* ignore */ }
+      }
+    });
+    return () => { cancelled = true; };
+  }, [user?.uid, user?.emailVerified]);
+  const plan = polarPlan ?? planOf(profile);
   const dailyLimit = PLAN_LIMITS[plan].dailyOperations;
   const [todayOps, setTodayOps] = useState<number | null>(null);
   const todayOpsRef = useRef<number | null>(null);

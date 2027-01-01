@@ -22,6 +22,11 @@ import path from 'path';
  * Firestore writes use the REST API with a service account
  * (FIREBASE_SERVICE_ACCOUNT_JSON env, full JSON string). Admin writes bypass
  * security rules, so clients still cannot set their own plan.
+ *
+ * The service account is OPTIONAL: plan resolution primarily happens live
+ * via GET /api/plan (server/polarPlan.ts, Polar access token only). Without
+ * FIREBASE_SERVICE_ACCOUNT_JSON — or without POLAR_WEBHOOK_SECRET — this
+ * endpoint just logs and acks 200 so Polar does not retry/disable it.
  */
 
 const ACTIVATING = new Set(['subscription.created', 'subscription.active', 'order.paid']);
@@ -192,14 +197,17 @@ interface PolarEvent {
 
 export async function polarWebhookHandler(req: Request, res: Response): Promise<void> {
   const secret = process.env.POLAR_WEBHOOK_SECRET || '';
-  if (!secret) {
-    console.error('[Polar] POLAR_WEBHOOK_SECRET not set; rejecting webhook');
-    res.status(503).json({ error: 'Webhook not configured' });
-    return;
-  }
   const rawBody: Buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body ?? {}));
-  if (!verifyPolarSignature(rawBody, req.headers, secret)) {
-    res.status(401).json({ error: 'Invalid signature' });
+  if (secret) {
+    if (!verifyPolarSignature(rawBody, req.headers, secret)) {
+      res.status(401).json({ error: 'Invalid signature' });
+      return;
+    }
+  } else {
+    // No secret configured: nothing is written without a service account
+    // anyway, and plan comes from GET /api/plan, so ack as a no-op.
+    console.warn('[Polar] POLAR_WEBHOOK_SECRET not set; acking webhook as no-op');
+    res.status(200).json({ received: true, synced: false, reason: 'webhook-secret-not-configured' });
     return;
   }
 
@@ -231,8 +239,11 @@ export async function polarWebhookHandler(req: Request, res: Response): Promise<
 
   const sa = loadServiceAccount();
   if (!sa) {
-    console.error('[Polar] FIREBASE_SERVICE_ACCOUNT_JSON not set; cannot sync plan for', type);
-    res.status(503).json({ error: 'Firestore admin not configured' });
+    // Signature already verified above. Without a service account we cannot
+    // write Firestore, but GET /api/plan resolves the plan live from Polar,
+    // so ack 200 (no Polar retries) and log for visibility.
+    console.log(`[Polar] ${type} -> plan=${plan} (no FIREBASE_SERVICE_ACCOUNT_JSON; acking no-op, /api/plan is source of truth)`);
+    res.status(200).json({ received: true, synced: false, reason: 'service-account-not-configured', plan });
     return;
   }
 
