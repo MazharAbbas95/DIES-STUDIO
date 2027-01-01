@@ -1,4 +1,57 @@
 export type OutputFormat = 'png' | 'jpeg' | 'webp';
+export type CompressionFormat = 'jpeg' | 'png' | 'webp' | 'avif';
+export type CompressionMethod = 'lossy' | 'lossless';
+export type CompressionMode = 'quality' | 'target-size' | 'reduction';
+
+export interface CompressionOptions {
+  method: CompressionMethod;
+  mode: CompressionMode;
+  outputFormat: CompressionFormat;
+  quality: number;
+  targetBytes?: number;
+  targetValue?: number;
+  targetUnit?: 'KB' | 'MB';
+  reductionPercent?: number;
+  preserveDimensions: boolean;
+  width?: number;
+  height?: number;
+  maintainAspectRatio: boolean;
+  preserveMetadata: boolean;
+}
+
+export interface CompressionImageInfo {
+  width: number;
+  height: number;
+  format: string;
+  sizeBytes: number;
+}
+
+export interface CompressionItemResult {
+  filename: string;
+  outputFilename: string;
+  status: 'completed' | 'failed';
+  artifactId?: string;
+  error?: string;
+  originalInfo?: CompressionImageInfo;
+  outputInfo?: CompressionImageInfo;
+  targetBytes?: number;
+  reductionPercent?: number;
+  bytesSaved?: number;
+  targetReached?: boolean;
+  quality?: number | null;
+  attempts?: number;
+  processingMs?: number;
+  originalPreviewDataUrl?: string;
+  previewDataUrl?: string;
+}
+
+export interface CompressionBatchResponse {
+  total: number;
+  completed: number;
+  failed: number;
+  results: CompressionItemResult[];
+  zipArtifactId: string | null;
+}
 
 export type DipModule =
   | 'enhancement'

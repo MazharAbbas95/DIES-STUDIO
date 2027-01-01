@@ -5,8 +5,19 @@ import JSZip from 'jszip';
 import sharp from 'sharp';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
+import crypto from 'crypto';
+import { createReadStream } from 'fs';
 import { requireFirebaseAuth, type AuthenticatedRequest } from './auth.ts';
 import { getArtifactForOwner, saveArtifact } from './artifactStore.ts';
+import {
+  compressImageFile,
+  supportsAvifEncoding,
+  type CompressionFormat,
+  type CompressionMethod,
+  type CompressionMode,
+  type CompressionOptions,
+} from './compression.ts';
 import {
   applyColorProcessing,
   applyDenoising,
@@ -25,6 +36,10 @@ import {
 } from './imageEngine.ts';
 
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024; // 12 MB
+const MAX_COMPRESSION_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_COMPRESSION_BATCH_BYTES = 100 * 1024 * 1024;
+const MAX_COMPRESSION_OUTPUT_BYTES = 70 * 1024 * 1024;
+const MAX_COMPRESSION_FILES = 10;
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const ALLOWED_EXT = /\.(jpe?g|png|webp)$/i;
 
@@ -57,6 +72,21 @@ const batchUpload = multer({
       cb(null, true);
     } else {
       cb(new Error('Unsupported file type in batch. Upload JPEG, PNG, or WebP images.'));
+    }
+  },
+});
+
+const compressionUpload = multer({
+  storage: multer.diskStorage({
+    destination: os.tmpdir(),
+    filename: (_req, _file, cb) => cb(null, `dies-compression-${crypto.randomUUID()}`),
+  }),
+  limits: { fileSize: MAX_COMPRESSION_FILE_BYTES, files: MAX_COMPRESSION_FILES },
+  fileFilter: (_req, file, cb) => {
+    if (isAllowedUpload(file)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Unsupported file type. Upload JPEG, PNG, or WebP images.'));
     }
   },
 });
@@ -147,6 +177,119 @@ function resolveSourceBuffer(req: AuthenticatedRequest, res: Response): Buffer |
   return null;
 }
 
+function getCompressionFiles(req: Request): Express.Multer.File[] {
+  const files = (req as Request & { files?: Express.Multer.File[] }).files;
+  return Array.isArray(files) ? files : [];
+}
+
+async function cleanupCompressionFiles(files: Express.Multer.File[]): Promise<void> {
+  await Promise.all(
+    files.map(async (file) => {
+      try {
+        await fs.promises.unlink(file.path);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+          console.error('[COMPRESSION CLEANUP] Temporary upload could not be removed.');
+        }
+      }
+    })
+  );
+}
+
+function parseCompressionSettings(body: Record<string, unknown>, avifAvailable: boolean): CompressionOptions {
+  const method = String(body.method || '') as CompressionMethod;
+  const mode = String(body.mode || '') as CompressionMode;
+  const format = String(body.outputFormat || '') as CompressionFormat;
+  const parseDimension = (value: unknown): number | undefined => {
+    if (value === undefined || value === null || value === '') return undefined;
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed)) throw new Error('Custom dimensions must be whole numbers.');
+    return parsed;
+  };
+  const targetBytes = body.targetBytes === undefined || body.targetBytes === ''
+    ? undefined
+    : Number(body.targetBytes);
+  const reductionPercent = body.reductionPercent === undefined || body.reductionPercent === ''
+    ? undefined
+    : Number(body.reductionPercent);
+  const options: CompressionOptions = {
+    method,
+    mode,
+    format,
+    quality: Number(body.quality),
+    targetBytes,
+    reductionPercent,
+    preserveDimensions: body.preserveDimensions === 'true',
+    width: parseDimension(body.width),
+    height: parseDimension(body.height),
+    maintainAspectRatio: body.maintainAspectRatio === 'true',
+    preserveMetadata: body.preserveMetadata === 'true',
+  };
+  if (format === 'avif' && !avifAvailable) {
+    throw new Error('AVIF encoding is not available on this server. Choose JPEG, PNG, or WebP.');
+  }
+  if (targetBytes !== undefined && (!Number.isSafeInteger(targetBytes) || targetBytes < 1024 || targetBytes > MAX_COMPRESSION_FILE_BYTES)) {
+    throw new Error('Target size must be between 1 KB and 50 MB.');
+  }
+  if (
+    reductionPercent !== undefined &&
+    (!Number.isInteger(reductionPercent) || reductionPercent < 1 || reductionPercent > 99)
+  ) {
+    throw new Error('Percentage reduction must be a whole number between 1 and 99.');
+  }
+  return options;
+}
+
+function compressionUploadSignature(filePath: string): string {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const signature = Buffer.alloc(12);
+    const bytesRead = fs.readSync(fd, signature, 0, signature.length, 0);
+    const bytes = signature.subarray(0, bytesRead);
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg';
+    if (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes.subarray(1, 4).toString('ascii') === 'PNG' &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    ) {
+      return 'png';
+    }
+    if (bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP') {
+      return 'webp';
+    }
+    throw new Error('Unsupported or invalid image signature. Allowed formats: JPEG, PNG, WebP.');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function safeCompressionError(err: unknown): string {
+  const message = err instanceof Error ? err.message : '';
+  if (
+    message.includes('Unsupported') ||
+    message.includes('Animated') ||
+    message.includes('dimensions') ||
+    message.includes('Target size') ||
+    message.includes('Quality') ||
+    message.includes('Lossless') ||
+    message.includes('PNG is a lossless') ||
+    message.includes('custom width or height') ||
+    message.includes('Custom dimensions') ||
+    message.includes('AVIF encoding') ||
+    message.includes('Percentage reduction') ||
+    message.includes('maximum compressed output size') ||
+    message.includes('compressed output exceeds the 70 MB') ||
+    message.includes('valid target file size')
+  ) {
+    return message;
+  }
+  return 'This image could not be decoded or compressed with the selected settings.';
+}
+
 function respondWithArtifact(
   req: AuthenticatedRequest,
   res: Response,
@@ -220,6 +363,171 @@ export function createApiRouter() {
 
   // --- Protected Image Processing Routes ---
   router.use(requireFirebaseAuth);
+
+  router.get('/compression/formats', async (_req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      formats: ['jpeg', 'png', 'webp', ...(await supportsAvifEncoding() ? ['avif'] : [])],
+    });
+  });
+
+  router.post(
+    '/compression/process',
+    (req, res, next) => {
+      const contentLength = Number(req.headers['content-length'] || 0);
+      if (contentLength > MAX_COMPRESSION_BATCH_BYTES + 2 * 1024 * 1024) {
+        res.status(413).json({ error: 'The batch upload exceeds the 100 MB total limit.' });
+        return;
+      }
+      compressionUpload.array('images', MAX_COMPRESSION_FILES)(req, res, next);
+    },
+    async (req: AuthenticatedRequest, res: Response) => {
+      const files = getCompressionFiles(req);
+      try {
+        if (files.length === 0) {
+          res.status(400).json({ error: 'Please upload at least one image to compress.' });
+          return;
+        }
+        if (files.reduce((total, file) => total + file.size, 0) > MAX_COMPRESSION_BATCH_BYTES) {
+          res.status(413).json({ error: 'The batch upload exceeds the 100 MB total limit.' });
+          return;
+        }
+
+        const avifAvailable = await supportsAvifEncoding();
+        let options: CompressionOptions;
+        try {
+          options = parseCompressionSettings(req.body as Record<string, unknown>, avifAvailable);
+        } catch (err) {
+          res.status(400).json({ error: safeCompressionError(err) });
+          return;
+        }
+
+        const usedNames = new Map<string, number>();
+        const prepared: {
+          filename: string;
+          outputFilename: string;
+          status: 'completed' | 'failed';
+          artifactId?: string;
+          error?: string;
+          originalInfo?: { width: number; height: number; format: string; sizeBytes: number };
+          outputInfo?: { width: number; height: number; format: CompressionFormat; sizeBytes: number };
+          targetBytes?: number;
+          reductionPercent?: number;
+          bytesSaved?: number;
+          targetReached?: boolean;
+          quality?: number | null;
+          attempts?: number;
+          processingMs?: number;
+          originalPreviewDataUrl?: string;
+          previewDataUrl?: string;
+          buffer?: Buffer;
+        }[] = [];
+        let outputBytes = 0;
+        const zip = new JSZip();
+
+        for (const file of files) {
+          const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'image';
+          try {
+            compressionUploadSignature(file.path);
+            const result = await compressImageFile(file.path, options);
+            if (outputBytes + result.buffer.length > MAX_COMPRESSION_OUTPUT_BYTES) {
+              throw new Error('This batch exceeds the maximum compressed output size. Remove files or compress a smaller batch.');
+            }
+
+            const baseName = safeName.replace(/\.[^.]+$/, '') || 'image';
+            const candidateKey = `${baseName}.${options.format}`.toLowerCase();
+            const count = (usedNames.get(candidateKey) || 0) + 1;
+            usedNames.set(candidateKey, count);
+            const outputFilename = count === 1
+              ? `${baseName}.${options.format}`
+              : `${baseName}_${count}.${options.format}`;
+            const originalPreviewPipeline = sharp()
+              .rotate()
+              .resize(720, 720, { fit: 'inside', withoutEnlargement: true })
+              .jpeg({ quality: 78 });
+            const originalPreviewStream = createReadStream(file.path);
+            originalPreviewStream.on('error', (err) => originalPreviewPipeline.emit('error', err));
+            originalPreviewStream.pipe(originalPreviewPipeline);
+            const originalPreview = await originalPreviewPipeline.toBuffer();
+            const preview = await sharp(result.buffer)
+              .resize(720, 720, { fit: 'inside', withoutEnlargement: true })
+              .jpeg({ quality: 78 })
+              .toBuffer();
+
+            outputBytes += result.buffer.length;
+            zip.file(outputFilename, result.buffer);
+            const targetReached = options.mode === 'quality'
+              ? undefined
+              : result.buffer.length <= (result.targetBytes as number);
+            prepared.push({
+              filename: safeName,
+              outputFilename,
+              status: 'completed',
+              originalInfo: result.original,
+              outputInfo: result.output,
+              targetBytes: result.targetBytes,
+              reductionPercent: Number(((1 - result.buffer.length / result.original.sizeBytes) * 100).toFixed(2)),
+              bytesSaved: result.original.sizeBytes - result.buffer.length,
+              targetReached,
+              quality: result.quality,
+              attempts: result.attempts,
+              processingMs: result.processingMs,
+              originalPreviewDataUrl: `data:image/jpeg;base64,${originalPreview.toString('base64')}`,
+              previewDataUrl: `data:image/jpeg;base64,${preview.toString('base64')}`,
+              buffer: result.buffer,
+            });
+          } catch (err) {
+            prepared.push({
+              filename: safeName,
+              outputFilename: '',
+              status: 'failed',
+              error: safeCompressionError(err),
+            });
+          }
+        }
+
+        const successful = prepared.filter((result) => result.status === 'completed');
+        let zipArtifactId: string | null = null;
+        if (successful.length > 0) {
+          const uid = req.user?.uid;
+          if (!uid) {
+            throw new Error('Authenticated user is required to store compressed outputs.');
+          }
+          const archive = await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
+          zipArtifactId = saveArtifact(
+            uid,
+            archive,
+            'application/zip',
+            'dies_compressed_images.zip',
+            'output'
+          );
+          for (const result of successful) {
+            if (!result.buffer || !result.outputInfo) continue;
+            result.outputInfo.sizeBytes = result.buffer.length;
+            result.artifactId = saveArtifact(
+              uid,
+              result.buffer,
+              result.outputInfo.format === 'jpeg' ? 'image/jpeg' : `image/${result.outputInfo.format}`,
+              result.outputFilename,
+              'output'
+            );
+            delete result.buffer;
+          }
+        }
+
+        res.json({
+          total: prepared.length,
+          completed: successful.length,
+          failed: prepared.length - successful.length,
+          results: prepared,
+          zipArtifactId,
+        });
+      } catch (err) {
+        safeError(res, err, 500);
+      } finally {
+        await cleanupCompressionFiles(files);
+      }
+    }
+  );
 
   // Download full-resolution processed image or batch ZIP owned by the signed-in user
   router.get('/artifacts/:id', (req: AuthenticatedRequest, res: Response) => {
@@ -602,15 +910,18 @@ export function createApiRouter() {
   // Multer error handler scoped to API router
   router.use((err: Error, _req: Request, res: Response, _next: express.NextFunction) => {
     if (err instanceof multer.MulterError) {
+      const isCompression = _req.path.startsWith('/compression/');
       const msg =
         err.code === 'LIMIT_FILE_SIZE'
-          ? 'File exceeds maximum allowed size (12 MB).'
+          ? isCompression ? 'Each compression upload must be 50 MB or smaller.' : 'File exceeds maximum allowed size (12 MB).'
           : err.code === 'LIMIT_FILE_COUNT'
-          ? 'Maximum 12 files allowed per batch.'
+          ? isCompression ? `A maximum of ${MAX_COMPRESSION_FILES} images can be compressed at once.` : 'Maximum 12 files allowed per batch.'
           : 'Upload validation failed.';
-      res.status(400).json({ error: msg });
+      void cleanupCompressionFiles(getCompressionFiles(_req));
+      res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: msg });
       return;
     }
+    void cleanupCompressionFiles(getCompressionFiles(_req));
     safeError(res, err);
   });
 

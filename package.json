@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "test:compression": "tsx --test server/compression.test.ts",
     "lint:rules": "eslint firestore.rules"
   },
   "dependencies": {

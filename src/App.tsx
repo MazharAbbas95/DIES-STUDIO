@@ -19,6 +19,7 @@ import { ImageAnalysis } from './pages/ImageAnalysis';
 import { BatchProcessing } from './pages/BatchProcessing';
 import { History } from './pages/History';
 import { Settings } from './pages/Settings';
+import { ImageCompression } from './pages/ImageCompression';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, authReady } = useAuth();
@@ -90,6 +91,7 @@ export default function App() {
                 <Route path="/transformations" element={<Transformations />} />
                 <Route path="/analysis" element={<ImageAnalysis />} />
                 <Route path="/batch" element={<BatchProcessing />} />
+                <Route path="/compression" element={<ImageCompression />} />
                 <Route path="/history" element={<History />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/" element={<Navigate to="/studio" replace />} />

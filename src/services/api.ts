@@ -2,6 +2,9 @@ import axios from 'axios';
 import { auth } from './firebase';
 import type {
   BatchProcessResponse,
+  CompressionBatchResponse,
+  CompressionFormat,
+  CompressionOptions,
   HistogramData,
   ImageInfo,
   OutputFormat,
@@ -255,6 +258,47 @@ export async function processBatchImages(
     throw new Error('The batch processing service returned an invalid response. Please try again.');
   }
   return data;
+}
+
+export async function fetchCompressionFormats(): Promise<CompressionFormat[]> {
+  const res = await api.get<{ formats: CompressionFormat[] }>('/compression/formats');
+  if (!res.data || !Array.isArray(res.data.formats)) {
+    throw new Error('The compression service returned an invalid format list.');
+  }
+  return res.data.formats;
+}
+
+export async function compressImages(
+  files: File[],
+  options: CompressionOptions,
+  onUploadProgress?: (pct: number) => void
+): Promise<CompressionBatchResponse> {
+  const fd = new FormData();
+  files.forEach((file) => fd.append('images', file));
+  fd.append('method', options.method);
+  fd.append('mode', options.mode);
+  fd.append('outputFormat', options.outputFormat);
+  fd.append('quality', String(options.quality));
+  if (options.targetBytes !== undefined) fd.append('targetBytes', String(options.targetBytes));
+  if (options.reductionPercent !== undefined) fd.append('reductionPercent', String(options.reductionPercent));
+  fd.append('preserveDimensions', String(options.preserveDimensions));
+  if (options.width !== undefined) fd.append('width', String(options.width));
+  if (options.height !== undefined) fd.append('height', String(options.height));
+  fd.append('maintainAspectRatio', String(options.maintainAspectRatio));
+  fd.append('preserveMetadata', String(options.preserveMetadata));
+
+  const res = await api.post<CompressionBatchResponse>('/compression/process', fd, {
+    timeout: 300000,
+    onUploadProgress: (event) => {
+      if (event.total && onUploadProgress) {
+        onUploadProgress(Math.round((event.loaded * 100) / event.total));
+      }
+    },
+  });
+  if (!res.data || !Array.isArray(res.data.results)) {
+    throw new Error('The compression service returned an invalid result.');
+  }
+  return res.data;
 }
 
 export async function downloadArtifactBlob(artifactId: string): Promise<Blob> {

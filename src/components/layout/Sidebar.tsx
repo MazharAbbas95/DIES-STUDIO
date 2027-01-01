@@ -6,6 +6,7 @@ import {
   Binary,
   Crop,
   Focus,
+  Minimize2,
   History,
   Layers,
   LayoutDashboard,
@@ -34,6 +35,7 @@ export const NAV_ITEMS = [
   { to: '/transformations', label: 'Transformations', icon: Crop },
   { to: '/analysis', label: 'Image Analysis', icon: Activity },
   { to: '/batch', label: 'Batch Processing', icon: Layers },
+  { to: '/compression', label: 'Image Compression', icon: Minimize2 },
   { to: '/history', label: 'Processing History', icon: History },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];

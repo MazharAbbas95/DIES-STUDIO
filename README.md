@@ -14,6 +14,7 @@ A full-stack Digital Image Processing studio built with React, TypeScript, Tailw
 - **Transformations**: Rotation, horizontal/vertical flips, crop coordinates, and resize with nearest-neighbor, bilinear, or bicubic interpolation.
 - **Image Analysis**: Image dimensions, format, color mode, channel statistics (mean, σ, min, max), and real full-reference MSE, PSNR, and windowed SSIM metrics.
 - **Batch Processing**: Process up to 12 images in one pipeline and download individual results or a single ZIP archive.
+- **Image Compression**: Authenticated JPEG, WebP, optional AVIF, and lossless PNG/WebP compression with iterative target-size search, dimension/metadata controls, before/after previews, per-image downloads, and ZIP export. Compression uploads support images up to 50 MB each (100 MB combined per batch).
 - **Persistent History & Custom Presets**: Per-user Firestore storage secured with hardened `firestore.rules`.
 
 ## Local Development (Live Node.js + Vite Full-Stack)
