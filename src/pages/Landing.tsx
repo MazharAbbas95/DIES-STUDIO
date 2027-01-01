@@ -49,7 +49,7 @@ const SAMPLES = [
 const FAQS = [
   {
     q: 'Is DIES Studio free?',
-    a: 'Yes. Every module is free, with 20 operations per day on the Free plan. Pro (unlimited operations, larger batches) is coming soon — see the Pricing page.',
+    a: 'Yes. Every module is free, with 20 operations per day on the Free plan. Pro (unlimited operations, larger batches) is $4.99/month — see the Pricing page.',
   },
   {
     q: 'Which image formats are supported?',
@@ -93,7 +93,7 @@ export function Landing() {
         <section className="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-16 pt-8 lg:grid-cols-2">
           <div>
             <p className="mb-4 inline-block rounded-full bg-[#4F5CEB]/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[#4F5CEB]">
-              Free now · Pro coming soon
+              Free now · Pro $4.99/month
             </p>
             <h1 className="text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
               Real image enhancement, with real algorithms.
@@ -183,7 +183,7 @@ export function Landing() {
           </div>
           <div className="mt-10 rounded-3xl bg-[#4F5CEB] p-8 text-center text-white">
             <h2 className="text-2xl font-bold">Enhance your first image free</h2>
-            <p className="mt-2 text-white/85">Free now, every module included. Pro is coming soon.</p>
+            <p className="mt-2 text-white/85">Free now, every module included. Pro removes the daily limit for $4.99/month.</p>
             <Link to="/register" className="mt-5 inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 font-semibold text-[#4F5CEB] hover:bg-[#F5F6F8]">
               Create free account <ArrowRight className="h-4 w-4" aria-hidden />
             </Link>

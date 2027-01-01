@@ -84,7 +84,7 @@ export function Pricing() {
               Pro <Sparkles className="h-4 w-4 text-[#4F5CEB]" />
             </h2>
             <p className="mt-2 text-3xl font-bold">${PRO_PRICE_USD.toFixed(2)}</p>
-            <p className="text-xs text-[#5C6370] dark:text-[#9CA3AF]">per month, proposed launch price</p>
+            <p className="text-xs text-[#5C6370] dark:text-[#9CA3AF]">per month, cancel anytime</p>
             {user && plan === 'pro' && (
               <p className="mt-3 inline-block rounded-full bg-[#F0F2FD] px-3 py-1 text-xs font-semibold text-[#4F5CEB] dark:bg-[#4F5CEB]/15">Your current plan</p>
             )}
@@ -135,7 +135,7 @@ export function Pricing() {
         </div>
 
         <p className="mt-8 text-center text-xs text-[#5C6370] dark:text-[#9CA3AF]">
-          No payment is taken today. Pro price is a proposed launch price and may change before checkout opens.
+          Secure checkout by Polar. Cancel anytime from your Polar customer portal.
         </p>
       </main>
     </div>
