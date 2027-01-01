@@ -50,3 +50,24 @@ See `.env.example` and `backend/.env.example`. Never commit private service acco
 
 ## Enabling Email/Password Login
 Google Sign-In works immediately. To allow Email/Password registration in your Firebase project, enable **Email/Password** in Firebase Console → Authentication → Sign-in method.
+
+## Polar Billing Webhook (Pro plan)
+Endpoint: `POST /api/webhooks/polar` on the Render backend
+(production: `https://dies-studio.onrender.com/api/webhooks/polar`).
+
+Setup:
+1. Polar dashboard → Settings → Webhooks → Add endpoint with the URL above.
+   Subscribe to: `subscription.created`, `subscription.active`,
+   `subscription.canceled`, `subscription.revoked`, `order.paid`.
+2. Copy the endpoint signing secret into Render env `POLAR_WEBHOOK_SECRET`.
+3. Firebase Console → Project settings → Service accounts → Generate new
+   private key. Put the full JSON (one line) into Render env
+   `FIREBASE_SERVICE_ACCOUNT_JSON`. Never commit it.
+4. Publish the updated `firestore.rules` (allows the server-set
+   `polarCustomerId` / `polarSubscriptionId` profile fields; clients still
+   cannot change `plan` themselves).
+
+The pricing page appends `customer_email` and `reference_id=<uid>` to the
+Polar checkout link; the webhook matches by `reference_id` first, then email,
+and sets `users/{uid}.plan` to `pro` on activation and back to `free` when
+the subscription is revoked/ended.

@@ -54,6 +54,8 @@ service cloud.firestore {
         && data.theme is string
         && data.theme in ['light', 'dark']
         && (!('plan' in data) || data.plan in ['free', 'pro'])
+        && (!('polarCustomerId' in data) || (data.polarCustomerId is string && data.polarCustomerId.size() <= 128))
+        && (!('polarSubscriptionId' in data) || (data.polarSubscriptionId is string && data.polarSubscriptionId.size() <= 128))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
