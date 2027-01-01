@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { WorkspaceProvider } from './context/WorkspaceContext';
 import { AppShell } from './components/layout/AppShell';
 import { Login, Register } from './pages/AuthPages';
+import { Landing } from './pages/Landing';
 import { Dashboard } from './pages/Dashboard';
 import { EnhancementStudio } from './pages/EnhancementStudio';
 import { HistogramProcessing } from './pages/HistogramProcessing';
@@ -49,6 +50,13 @@ function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function HomeRoute() {
+  const { user, authReady } = useAuth();
+  if (!authReady) return null;
+  if (user) return <Navigate to="/dashboard" replace />;
+  return <Landing />;
+}
+
 const PAGE_TITLES: Record<string, string> = {
   '/dashboard': 'Dashboard',
   '/studio': 'Enhancement Studio',
@@ -72,7 +80,9 @@ function PageTitle() {
   const { pathname } = useLocation();
   React.useEffect(() => {
     const page = PAGE_TITLES[pathname];
-    document.title = page ? `${page} — DIES Studio` : 'Digital Image Enhancement System — DIES';
+    document.title = page
+      ? `${page} — DIES Studio`
+      : 'DIES Studio — Free Online Image Enhancement Tool';
   }, [pathname]);
   return null;
 }
@@ -85,6 +95,7 @@ export default function App() {
           <BrowserRouter>
             <PageTitle />
             <Routes>
+              <Route path="/" element={<HomeRoute />} />
               <Route
                 path="/login"
                 element={
@@ -123,10 +134,9 @@ export default function App() {
                 <Route path="/compression" element={<ImageCompression />} />
                 <Route path="/history" element={<History />} />
                 <Route path="/settings" element={<Settings />} />
-                <Route path="/" element={<Navigate to="/studio" replace />} />
               </Route>
 
-              <Route path="*" element={<Navigate to="/studio" replace />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </BrowserRouter>
         </WorkspaceProvider>
