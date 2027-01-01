@@ -62,7 +62,8 @@ export type DipModule =
   | 'segmentation'
   | 'color'
   | 'transform'
-  | 'batch';
+  | 'batch'
+  | 'compression';
 
 export interface ImageInfo {
   width: number;
@@ -161,7 +162,7 @@ export interface CustomPreset {
   ownerId: string;
   name: string;
   description: string;
-  module: Exclude<DipModule, 'transform' | 'batch'>;
+  module: Exclude<DipModule, 'transform' | 'batch' | 'compression'>;
   parameters: Record<string, unknown>;
   createdAt?: { seconds: number; nanoseconds: number } | unknown;
   updatedAt?: { seconds: number; nanoseconds: number } | unknown;

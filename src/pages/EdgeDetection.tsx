@@ -52,6 +52,16 @@ export function EdgeDetection() {
   } = useWorkspace();
 
   const [method, setMethod] = useState('canny');
+  // Which method produced the currently shown result (null = none/stale).
+  const [appliedMethod, setAppliedMethod] = useState<string | null>(null);
+  const selectMethod = (id: string) => {
+    setMethod(id);
+    if (id !== appliedMethod) {
+      // Clear the previous result so it is never relabeled as the new method.
+      setProcessedResult(null);
+      setAppliedMethod(null);
+    }
+  };
   const [threshold, setThreshold] = useState(45);
   const [lowThreshold, setLowThreshold] = useState(40);
   const [highThreshold, setHighThreshold] = useState(110);
@@ -90,9 +100,10 @@ export function EdgeDetection() {
         sourceId
       );
       setProcessedResult(res);
+      setAppliedMethod(method);
       notify('success', `${activeInfo.label} edge map ready`, `Completed in ${res.processingMs} ms`);
       if (user?.emailVerified) {
-        void recordProcessingHistory({
+        await recordProcessingHistory({
           originalFilename: sourceFile.name,
           imageWidth: res.outputInfo.width,
           imageHeight: res.outputInfo.height,
@@ -107,7 +118,7 @@ export function EdgeDetection() {
           psnr: res.metrics.psnr ?? undefined,
           ssim: res.metrics.ssim,
           status: 'completed',
-        }).catch(() => {});
+        }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
       notify('error', 'Edge detection failed', extractApiError(err));
@@ -132,7 +143,7 @@ export function EdgeDetection() {
                 originalUrl={originalUrl}
                 processedUrl={processedResult?.imageDataUrl || null}
                 beforeLabel="Original"
-                afterLabel={`${activeInfo.label} Edges`}
+                afterLabel={appliedMethod ? `${METHODS.find((m) => m.id === appliedMethod)?.label || 'Edge'} Edges` : 'Not applied yet'}
                 className="min-h-[420px]"
               />
 
@@ -192,7 +203,7 @@ export function EdgeDetection() {
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => setMethod(m.id)}
+                  onClick={() => selectMethod(m.id)}
                   className={`rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors ${
                     method === m.id
                       ? 'border-[#4F5CEB] bg-[#F0F2FD] text-[#4F5CEB] dark:bg-[#4F5CEB]/15'

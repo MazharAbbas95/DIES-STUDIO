@@ -7,7 +7,7 @@ import type { DipModule } from '../../types/dies';
 interface SavePresetModalProps {
   open: boolean;
   onClose: () => void;
-  module: Exclude<DipModule, 'transform' | 'batch'>;
+  module: Exclude<DipModule, 'transform' | 'batch' | 'compression'>;
   parameters: Record<string, unknown>;
   onSaved?: () => void;
 }

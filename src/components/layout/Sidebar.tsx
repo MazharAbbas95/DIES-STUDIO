@@ -49,7 +49,7 @@ interface SidebarProps {
 
 export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }: SidebarProps) {
   const { user, profile, logout } = useAuth();
-  const { samples, loadSample, loadFile } = useWorkspace();
+  const { samples, loadSample, loadFile, sourceFile } = useWorkspace();
   const location = useLocation();
   const navigate = useNavigate();
   const hiddenInputRef = useRef<HTMLInputElement>(null);
@@ -151,7 +151,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
       {/* Fanned Sample Picker Card (inspired directly by PixorAI reference) */}
       {!collapsed && samples.length > 0 && (
         <div className="rounded-2xl border border-[#DFE3EA] bg-[#F5F6F8] p-3 dark:border-[#262B36] dark:bg-[#151820]">
-          <p className="text-xs font-semibold text-[#14171F] dark:text-[#F1F3F7]">No image yet?</p>
+          <p className="text-xs font-semibold text-[#14171F] dark:text-[#F1F3F7]">{sourceFile ? 'Try a sample instead' : 'No image yet?'}</p>
           <p className="text-[11px] text-[#666D7A] dark:text-[#9CA3AF]">Try a calibrated sample</p>
           <div className="mt-3 flex items-center gap-2">
             <div className="flex items-center -space-x-2">

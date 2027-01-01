@@ -625,21 +625,11 @@ export function createApiRouter() {
       const params = parseParams(req.body.params);
       const format = parseOutputFormat(req.body.outputFormat);
       const quality = parseQuality(req.body.jpegQuality);
-      const kSize = Number(params.kernelSize ?? 5);
-      // Cap heavier spatial/patch methods slightly for sub-second interactive latency
-      const capDim =
-        params.method === 'nlm'
-          ? 560
-          : params.method === 'bilateral' && kSize >= 7
-          ? 960
-          : 1200;
-
-      const result = await executeImagePipeline(
-        sourceBuffer,
-        format,
-        quality,
-        async (raw) => applyDenoising(raw, params),
-        capDim
+      // No method-specific downscaling: NLM previously capped output at 560px
+      // wide without warning. All denoising methods now use the standard
+      // pipeline cap (1600px) like every other module.
+      const result = await executeImagePipeline(sourceBuffer, format, quality, async (raw) =>
+        applyDenoising(raw, params)
       );
       respondWithArtifact(req, res, result, 'denoised');
     } catch (err) {

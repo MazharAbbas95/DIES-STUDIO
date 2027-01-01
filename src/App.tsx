@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -49,12 +49,41 @@ function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+const PAGE_TITLES: Record<string, string> = {
+  '/dashboard': 'Dashboard',
+  '/studio': 'Enhancement Studio',
+  '/histogram': 'Histogram Processing',
+  '/denoising': 'Noise Reduction',
+  '/sharpening': 'Image Sharpening',
+  '/edge-detection': 'Edge Detection',
+  '/segmentation': 'Image Segmentation',
+  '/color': 'Color Processing',
+  '/transformations': 'Transformations',
+  '/analysis': 'Image Analysis',
+  '/batch': 'Batch Processing',
+  '/compression': 'Image Compression',
+  '/history': 'Processing History',
+  '/settings': 'Settings',
+  '/login': 'Sign In',
+  '/register': 'Create Account',
+};
+
+function PageTitle() {
+  const { pathname } = useLocation();
+  React.useEffect(() => {
+    const page = PAGE_TITLES[pathname];
+    document.title = page ? `${page} — DIES Studio` : 'Digital Image Enhancement System — DIES';
+  }, [pathname]);
+  return null;
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
         <WorkspaceProvider>
           <BrowserRouter>
+            <PageTitle />
             <Routes>
               <Route
                 path="/login"

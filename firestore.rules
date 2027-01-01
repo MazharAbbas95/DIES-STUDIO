@@ -82,7 +82,8 @@ service cloud.firestore {
           'segmentation',
           'color',
           'transform',
-          'batch'
+          'batch',
+          'compression'
         ]
         && data.operation is string
         && data.operation.size() >= 1
