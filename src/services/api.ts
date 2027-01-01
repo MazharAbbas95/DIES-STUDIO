@@ -18,7 +18,9 @@ const apiBaseURL = rawApiBase
   ? rawApiBase.endsWith('/api/v1')
     ? rawApiBase
     : `${rawApiBase}/api/v1`
-  : '/api/v1';
+  : import.meta.env.PROD
+    ? 'https://dies-backend.onrender.com/api/v1'
+    : '/api/v1';
 
 export const api = axios.create({
   baseURL: apiBaseURL,
@@ -205,7 +207,7 @@ export async function processImageEndpoint(
     !data.outputInfo ||
     typeof data.outputInfo.width !== 'number'
   ) {
-    throw new Error('The image processing API returned an invalid response. Please refresh the page and try again.');
+    throw new Error('The image processing API returned an invalid response. Please refresh and try again.');
   }
   return data;
 }

@@ -9,7 +9,7 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: ALLOWED_ORIGINS
-        sync: false
       - key: APP_URL
+        value: https://dies-studio.vercel.app
+      - key: ALLOWED_ORIGINS
         sync: false
