@@ -21,6 +21,12 @@
     background-color: #eceef2;
     color: #14171f;
     min-height: 100%;
+    /* Guard against horizontal scroll on 360-430px phones */
+    overflow-x: clip;
+  }
+
+  img {
+    max-width: 100%;
   }
 
   html.dark,

@@ -5,9 +5,9 @@ import { BeforeAfterViewer } from '../components/comparison/BeforeAfterViewer';
 import { ImageUploadZone } from '../components/upload/ImageUploadZone';
 import { SliderControl } from '../components/controls/SliderControl';
 import { ExportBar } from '../components/controls/ExportBar';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { estimateProcessingMs, useWorkspace } from '../context/WorkspaceContext';
 import { useAuth } from '../context/AuthContext';
-import { extractApiError, processImageEndpoint } from '../services/api';
+import { extractApiError, isCanceledError, processImageEndpoint } from '../services/api';
 import { recordProcessingHistory } from '../services/firestoreService';
 import { summarizeParams } from '../utils/download';
 
@@ -42,8 +42,10 @@ export function Sharpening() {
     originalUrl,
     processedResult,
     setProcessedResult,
+    originalInfo,
     isProcessing,
-    setIsProcessing,
+    beginProcessing,
+    endProcessing,
     outputFormat,
     jpegQuality,
     notify,
@@ -86,7 +88,8 @@ export function Sharpening() {
       notify('info', 'Upload an image', 'Select an image or sample first.');
       return;
     }
-    setIsProcessing(true);
+    const signal = beginProcessing('Sharpening', estimateProcessingMs('standard', originalInfo));
+    if (!signal) return;
     const params = { method, strength, sigma, threshold, kernelType };
     try {
       const res = await processImageEndpoint(
@@ -95,7 +98,7 @@ export function Sharpening() {
         params,
         outputFormat,
         jpegQuality,
-        undefined,
+        signal,
         sourceId
       );
       setProcessedResult(res);
@@ -120,9 +123,16 @@ export function Sharpening() {
         }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
-      notify('error', 'Sharpening failed', extractApiError(err));
+      if (isCanceledError(err)) {
+        notify('info', 'Processing canceled');
+      } else {
+        notify('error', 'Sharpening failed', extractApiError(err), {
+          label: 'Retry',
+          onClick: () => void apply(),
+        });
+      }
     } finally {
-      setIsProcessing(false);
+      endProcessing();
     }
   };
 

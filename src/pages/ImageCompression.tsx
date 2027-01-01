@@ -11,11 +11,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { ModuleHeader } from '../components/common/ModuleHeader';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { estimateProcessingMs, useWorkspace } from '../context/WorkspaceContext';
 import { useAuth } from '../context/AuthContext';
 import { recordProcessingHistory } from '../services/firestoreService';
 import {
   compressImages,
+  isCanceledError,
   downloadArtifactBlob,
   extractApiError,
   fetchCompressionFormats,
@@ -72,7 +73,7 @@ function ResultMetric({ label, value, accent = false }: { label: string; value: 
 }
 
 export function ImageCompression() {
-  const { notify } = useWorkspace();
+  const { notify, beginProcessing, endProcessing } = useWorkspace();
   const { user } = useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
   const [queue, setQueue] = useState<QueueItem[]>([]);
@@ -155,6 +156,8 @@ export function ImageCompression() {
 
   const runCompression = async () => {
     if (queue.length === 0 || processing) return;
+    const signal = beginProcessing(`Compressing ${queue.length} image${queue.length === 1 ? '' : 's'}`, estimateProcessingMs('batch', null, queue.length));
+    if (!signal) return;
     setProcessing(true);
     setUploadProgress(0);
     setBatchResult(null);
@@ -162,7 +165,8 @@ export function ImageCompression() {
       const result = await compressImages(
         queue.map((item) => item.file),
         options,
-        setUploadProgress
+        setUploadProgress,
+        signal
       );
       setBatchResult(result);
       if (user?.emailVerified) {
@@ -188,8 +192,16 @@ export function ImageCompression() {
         notify('error', 'No images were compressed', 'Review the per-image errors and adjust your settings.');
       }
     } catch (err) {
-      notify('error', 'Compression failed', extractApiError(err));
+      if (isCanceledError(err)) {
+        notify('info', 'Compression canceled');
+      } else {
+        notify('error', 'Compression failed', extractApiError(err), {
+          label: 'Retry',
+          onClick: () => void runCompression(),
+        });
+      }
     } finally {
+      endProcessing();
       setProcessing(false);
     }
   };

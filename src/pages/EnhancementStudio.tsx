@@ -5,9 +5,9 @@ import { ImageUploadZone } from '../components/upload/ImageUploadZone';
 import { SliderControl } from '../components/controls/SliderControl';
 import { ExportBar } from '../components/controls/ExportBar';
 import { SavePresetModal } from '../components/common/SavePresetModal';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { estimateProcessingMs, useWorkspace } from '../context/WorkspaceContext';
 import { useAuth } from '../context/AuthContext';
-import { extractApiError, processImageEndpoint } from '../services/api';
+import { extractApiError, isCanceledError, processImageEndpoint } from '../services/api';
 import { deleteCustomPreset, fetchCustomPresets, recordProcessingHistory } from '../services/firestoreService';
 import { summarizeParams } from '../utils/download';
 import type { CustomPreset } from '../types/dies';
@@ -80,7 +80,8 @@ export function EnhancementStudio() {
     processedResult,
     setProcessedResult,
     isProcessing,
-    setIsProcessing,
+    beginProcessing,
+    endProcessing,
     outputFormat,
     jpegQuality,
     samples,
@@ -131,7 +132,8 @@ export function EnhancementStudio() {
         (activePreset !== 'custom' && params.preset !== activePreset
           ? PRESETS.find((x) => x.id === activePreset)?.params || params
           : params);
-      setIsProcessing(true);
+      const signal = beginProcessing('Enhancement', estimateProcessingMs('standard', originalInfo));
+      if (!signal) return;
       try {
         let result;
         if (p.preset === 'hd-upscale') {
@@ -146,7 +148,7 @@ export function EnhancementStudio() {
             { resizeWidth: targetW, interpolation: 'bicubic', maintainAspect: true },
             outputFormat,
             jpegQuality,
-            undefined,
+            signal,
             sourceId
           );
         } else {
@@ -156,7 +158,7 @@ export function EnhancementStudio() {
             { ...p },
             outputFormat,
             jpegQuality,
-            undefined,
+            signal,
             sourceId
           );
         }
@@ -183,12 +185,19 @@ export function EnhancementStudio() {
           }).catch((e) => console.error('History logging failed', e));
         }
       } catch (err) {
-        notify('error', 'Processing failed', extractApiError(err));
+        if (isCanceledError(err)) {
+          notify('info', 'Processing canceled');
+        } else {
+          notify('error', 'Processing failed', extractApiError(err), {
+            label: 'Retry',
+            onClick: () => void runEnhancement(),
+          });
+        }
       } finally {
-        setIsProcessing(false);
+        endProcessing();
       }
     },
-    [sourceFile, sourceId, params, activePreset, originalInfo, outputFormat, jpegQuality, setIsProcessing, setProcessedResult, notify, user?.emailVerified]
+    [sourceFile, sourceId, params, activePreset, originalInfo, outputFormat, jpegQuality, beginProcessing, endProcessing, setProcessedResult, notify, user?.emailVerified]
   );
 
   const selectPreset = (presetId: string) => {

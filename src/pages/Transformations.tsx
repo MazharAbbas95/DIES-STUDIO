@@ -4,9 +4,9 @@ import { ModuleHeader } from '../components/common/ModuleHeader';
 import { BeforeAfterViewer } from '../components/comparison/BeforeAfterViewer';
 import { ImageUploadZone } from '../components/upload/ImageUploadZone';
 import { ExportBar } from '../components/controls/ExportBar';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { estimateProcessingMs, useWorkspace } from '../context/WorkspaceContext';
 import { useAuth } from '../context/AuthContext';
-import { extractApiError, processImageEndpoint } from '../services/api';
+import { extractApiError, isCanceledError, processImageEndpoint } from '../services/api';
 import { recordProcessingHistory } from '../services/firestoreService';
 import { summarizeParams } from '../utils/download';
 
@@ -20,7 +20,8 @@ export function Transformations() {
     processedResult,
     setProcessedResult,
     isProcessing,
-    setIsProcessing,
+    beginProcessing,
+    endProcessing,
     outputFormat,
     jpegQuality,
     notify,
@@ -97,7 +98,8 @@ export function Transformations() {
       notify('info', 'Upload an image', 'Select an image or sample first.');
       return;
     }
-    setIsProcessing(true);
+    const signal = beginProcessing('Transformation', estimateProcessingMs('standard', originalInfo));
+    if (!signal) return;
     const params: Record<string, unknown> = {
       rotate,
       flipH,
@@ -130,7 +132,7 @@ export function Transformations() {
         params,
         outputFormat,
         jpegQuality,
-        undefined,
+        signal,
         sourceId
       );
       setProcessedResult(res);
@@ -155,9 +157,16 @@ export function Transformations() {
         }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
-      notify('error', 'Transform failed', extractApiError(err));
+      if (isCanceledError(err)) {
+        notify('info', 'Processing canceled');
+      } else {
+        notify('error', 'Transform failed', extractApiError(err), {
+          label: 'Retry',
+          onClick: () => void apply(),
+        });
+      }
     } finally {
-      setIsProcessing(false);
+      endProcessing();
     }
   };
 

@@ -6,9 +6,9 @@ import { ImageUploadZone } from '../components/upload/ImageUploadZone';
 import { SliderControl } from '../components/controls/SliderControl';
 import { ExportBar } from '../components/controls/ExportBar';
 import { HistogramChart } from '../components/charts/HistogramChart';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { estimateProcessingMs, useWorkspace } from '../context/WorkspaceContext';
 import { useAuth } from '../context/AuthContext';
-import { extractApiError, processImageEndpoint } from '../services/api';
+import { extractApiError, isCanceledError, processImageEndpoint } from '../services/api';
 import { recordProcessingHistory } from '../services/firestoreService';
 import { summarizeParams } from '../utils/download';
 
@@ -44,8 +44,10 @@ export function HistogramProcessing() {
     originalHistogram,
     processedResult,
     setProcessedResult,
+    originalInfo,
     isProcessing,
-    setIsProcessing,
+    beginProcessing,
+    endProcessing,
     outputFormat,
     jpegQuality,
     notify,
@@ -89,7 +91,8 @@ export function HistogramProcessing() {
       notify('info', 'Upload an image', 'Select an image or sample first.');
       return;
     }
-    setIsProcessing(true);
+    const signal = beginProcessing('Histogram processing', estimateProcessingMs('standard', originalInfo));
+    if (!signal) return;
     const params =
       method === 'clahe'
         ? { method, clipLimit, tileGridSize }
@@ -106,7 +109,7 @@ export function HistogramProcessing() {
         params,
         outputFormat,
         jpegQuality,
-        undefined,
+        signal,
         sourceId
       );
       setProcessedResult(res);
@@ -131,9 +134,16 @@ export function HistogramProcessing() {
         }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
-      notify('error', 'Histogram processing failed', extractApiError(err));
+      if (isCanceledError(err)) {
+        notify('info', 'Processing canceled');
+      } else {
+        notify('error', 'Histogram processing failed', extractApiError(err), {
+          label: 'Retry',
+          onClick: () => void apply(),
+        });
+      }
     } finally {
-      setIsProcessing(false);
+      endProcessing();
     }
   };
 

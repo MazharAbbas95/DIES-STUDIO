@@ -3,13 +3,13 @@ import { Calculator, Loader2, Upload, X } from 'lucide-react';
 import { ModuleHeader } from '../components/common/ModuleHeader';
 import { ImageUploadZone } from '../components/upload/ImageUploadZone';
 import { HistogramChart } from '../components/charts/HistogramChart';
-import { useWorkspace } from '../context/WorkspaceContext';
-import { analyzeImagePair, extractApiError } from '../services/api';
+import { estimateProcessingMs, useWorkspace } from '../context/WorkspaceContext';
+import { analyzeImagePair, extractApiError, isCanceledError } from '../services/api';
 import { formatBytes, isSupportedImageFile } from '../utils/download';
 import type { HistogramData, ImageInfo, QualityMetrics } from '../types/dies';
 
 export function ImageAnalysis() {
-  const { sourceFile, originalInfo, originalHistogram, processedResult, notify } = useWorkspace();
+  const { sourceFile, originalInfo, originalHistogram, processedResult, notify, beginProcessing, endProcessing } = useWorkspace();
   const [targetFile, setTargetFile] = useState<File | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [pairResult, setPairResult] = useState<{
@@ -29,14 +29,24 @@ export function ImageAnalysis() {
       notify('info', 'Select two images', 'Upload a reference image and a target comparison image.');
       return;
     }
+    const signal = beginProcessing('Analyzing image pair', estimateProcessingMs('standard', originalInfo));
+    if (!signal) return;
     setAnalyzing(true);
     try {
-      const res = await analyzeImagePair(sourceFile, targetFile);
+      const res = await analyzeImagePair(sourceFile, targetFile, signal);
       setPairResult(res);
       notify('success', 'Metrics calculated', 'MSE, PSNR, and SSIM computed from raw pixel buffers.');
     } catch (err) {
-      notify('error', 'Analysis failed', extractApiError(err));
+      if (isCanceledError(err)) {
+        notify('info', 'Analysis canceled');
+      } else {
+        notify('error', 'Analysis failed', extractApiError(err), {
+          label: 'Retry',
+          onClick: () => void runComparison(),
+        });
+      }
     } finally {
+      endProcessing();
       setAnalyzing(false);
     }
   };

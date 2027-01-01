@@ -173,6 +173,7 @@ export interface ToastNotice {
   type: 'success' | 'error' | 'info';
   title: string;
   message?: string;
+  action?: { label: string; onClick: () => void };
 }
 
 export interface BatchItemResult {

@@ -5,9 +5,9 @@ import { BeforeAfterViewer } from '../components/comparison/BeforeAfterViewer';
 import { ImageUploadZone } from '../components/upload/ImageUploadZone';
 import { SliderControl } from '../components/controls/SliderControl';
 import { ExportBar } from '../components/controls/ExportBar';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { estimateProcessingMs, useWorkspace } from '../context/WorkspaceContext';
 import { useAuth } from '../context/AuthContext';
-import { extractApiError, processImageEndpoint } from '../services/api';
+import { extractApiError, isCanceledError, processImageEndpoint } from '../services/api';
 import { recordProcessingHistory } from '../services/firestoreService';
 import { summarizeParams } from '../utils/download';
 
@@ -42,8 +42,10 @@ export function NoiseReduction() {
     originalUrl,
     processedResult,
     setProcessedResult,
+    originalInfo,
     isProcessing,
-    setIsProcessing,
+    beginProcessing,
+    endProcessing,
     outputFormat,
     jpegQuality,
     notify,
@@ -90,7 +92,8 @@ export function NoiseReduction() {
       notify('info', 'Upload an image', 'Select an image or sample first.');
       return;
     }
-    setIsProcessing(true);
+    const signal = beginProcessing(method === 'nlm' ? 'Non-Local Means denoising (slow, full resolution)' : 'Denoising', estimateProcessingMs(method === 'nlm' ? 'heavy' : 'standard', originalInfo));
+    if (!signal) return;
     const params =
       method === 'gaussian'
         ? { method, kernelSize, sigma }
@@ -107,7 +110,7 @@ export function NoiseReduction() {
         params,
         outputFormat,
         jpegQuality,
-        undefined,
+        signal,
         sourceId
       );
       setProcessedResult(res);
@@ -132,9 +135,16 @@ export function NoiseReduction() {
         }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
-      notify('error', 'Denoising failed', extractApiError(err));
+      if (isCanceledError(err)) {
+        notify('info', 'Processing canceled');
+      } else {
+        notify('error', 'Denoising failed', extractApiError(err), {
+          label: 'Retry',
+          onClick: () => void apply(),
+        });
+      }
     } finally {
-      setIsProcessing(false);
+      endProcessing();
     }
   };
 
@@ -188,6 +198,13 @@ export function NoiseReduction() {
             <p className="mt-2.5 text-xs leading-relaxed text-[#5C6370] dark:text-[#9CA3AF]">
               {activeInfo.desc}
             </p>
+            {method === 'nlm' && (
+              <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                Non-Local Means is the slowest filter — full-resolution output, typically about{' '}
+                {Math.max(2, Math.round(estimateProcessingMs('heavy', originalInfo) / 1000))}s for this
+                image size. You can cancel while it runs.
+              </p>
+            )}
           </div>
 
           <div className="space-y-4 border-t border-[#ECEEF2] pt-3 dark:border-[#262B36]">
