@@ -1443,8 +1443,15 @@ export async function applyTransform(
     bilinear: 'linear',
     bicubic: 'cubic',
   };
-  const rw = params.resizeWidth ? clamp(Math.round(Number(params.resizeWidth)), 16, 4096) : undefined;
-  const rh = params.resizeHeight ? clamp(Math.round(Number(params.resizeHeight)), 16, 4096) : undefined;
+  let rw = params.resizeWidth ? clamp(Math.round(Number(params.resizeWidth)), 16, 4096) : undefined;
+  let rh = params.resizeHeight ? clamp(Math.round(Number(params.resizeHeight)), 16, 4096) : undefined;
+  // Guard: resize dims identical to the source are the UI's unchanged default,
+  // not a request to squeeze a rotated image back into the original box.
+  const swapsAxes = ((Math.round(angle) % 180) + 180) % 180 === 90;
+  if (swapsAxes && rw === bw && rh === bh) {
+    rw = undefined;
+    rh = undefined;
+  }
   if (rw || rh) {
     pipe = pipe.resize(rw, rh, {
       fit: params.maintainAspect === false ? 'fill' : 'inside',

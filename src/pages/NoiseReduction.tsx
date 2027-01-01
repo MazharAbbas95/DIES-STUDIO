@@ -52,6 +52,16 @@ export function NoiseReduction() {
   } = useWorkspace();
 
   const [method, setMethod] = useState('bilateral');
+  // Which method produced the currently shown result (null = none/stale).
+  const [appliedMethod, setAppliedMethod] = useState<string | null>(null);
+  const selectMethod = (id: string) => {
+    setMethod(id);
+    if (id !== appliedMethod) {
+      // Clear the previous result so it is never relabeled as the new method.
+      setProcessedResult(null);
+      setAppliedMethod(null);
+    }
+  };
   const [kernelSize, setKernelSize] = useState(5);
   const [sigma, setSigma] = useState(1.4);
   const [sigmaColor, setSigmaColor] = useState(35);
@@ -101,9 +111,10 @@ export function NoiseReduction() {
         sourceId
       );
       setProcessedResult(res);
+      setAppliedMethod(method);
       notify('success', `${activeInfo.label} applied`, `Completed in ${res.processingMs} ms`);
       if (user?.emailVerified) {
-        void recordProcessingHistory({
+        await recordProcessingHistory({
           originalFilename: sourceFile.name,
           imageWidth: res.outputInfo.width,
           imageHeight: res.outputInfo.height,
@@ -118,7 +129,7 @@ export function NoiseReduction() {
           psnr: res.metrics.psnr ?? undefined,
           ssim: res.metrics.ssim,
           status: 'completed',
-        }).catch(() => {});
+        }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
       notify('error', 'Denoising failed', extractApiError(err));
@@ -143,7 +154,7 @@ export function NoiseReduction() {
                 originalUrl={originalUrl}
                 processedUrl={processedResult?.imageDataUrl || null}
                 beforeLabel="Original"
-                afterLabel={activeInfo.label}
+                afterLabel={appliedMethod ? METHODS.find((m) => m.id === appliedMethod)?.label || 'Processed' : 'Not applied yet'}
                 className="min-h-[460px]"
               />
               <ExportBar operationTag={`denoise_${method}`} />
@@ -163,7 +174,7 @@ export function NoiseReduction() {
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => setMethod(m.id)}
+                  onClick={() => selectMethod(m.id)}
                   className={`rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors ${
                     method === m.id
                       ? 'border-[#4F5CEB] bg-[#F0F2FD] text-[#4F5CEB] dark:bg-[#4F5CEB]/15'
@@ -245,7 +256,7 @@ export function NoiseReduction() {
                   unit=" px"
                   defaultValue={7}
                   onChange={setWindowSize}
-                  helper="NLM images are capped at 560px for responsive processing"
+                  helper="Full-resolution output; larger search windows take longer"
                 />
               </>
             )}

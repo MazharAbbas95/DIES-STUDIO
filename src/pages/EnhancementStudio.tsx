@@ -89,7 +89,9 @@ export function EnhancementStudio() {
     setReapplyRequest,
   } = useWorkspace();
 
-  const [params, setParams] = useState<EnhancementParams>(DEFAULT_PARAMS);
+  // Initialise params from the default-selected preset so the first Enhance
+  // click applies it (previously activePreset='balanced' but params were all-zero). //
+  const [params, setParams] = useState<EnhancementParams>(PRESETS[0].params);
   const [activePreset, setActivePreset] = useState<string>('balanced');
   const [showControls, setShowControls] = useState(true);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -124,7 +126,11 @@ export function EnhancementStudio() {
         notify('info', 'Upload an image first', 'Drag & drop an image or pick a sample from the sidebar.');
         return;
       }
-      const p = overrideParams || params;
+      const p =
+        overrideParams ||
+        (activePreset !== 'custom' && params.preset !== activePreset
+          ? PRESETS.find((x) => x.id === activePreset)?.params || params
+          : params);
       setIsProcessing(true);
       try {
         let result;
@@ -158,7 +164,7 @@ export function EnhancementStudio() {
         notify('success', 'Enhancement complete', `Processed in ${result.processingMs} ms`);
 
         if (user?.emailVerified) {
-          void recordProcessingHistory({
+          await recordProcessingHistory({
             originalFilename: sourceFile.name,
             imageWidth: result.outputInfo.width,
             imageHeight: result.outputInfo.height,
@@ -174,7 +180,7 @@ export function EnhancementStudio() {
             psnr: result.metrics.psnr ?? undefined,
             ssim: result.metrics.sameDimensions ? result.metrics.ssim : undefined,
             status: 'completed',
-          }).catch(() => {});
+          }).catch((e) => console.error('History logging failed', e));
         }
       } catch (err) {
         notify('error', 'Processing failed', extractApiError(err));
@@ -182,7 +188,7 @@ export function EnhancementStudio() {
         setIsProcessing(false);
       }
     },
-    [sourceFile, sourceId, params, originalInfo, outputFormat, jpegQuality, setIsProcessing, setProcessedResult, notify, user?.emailVerified]
+    [sourceFile, sourceId, params, activePreset, originalInfo, outputFormat, jpegQuality, setIsProcessing, setProcessedResult, notify, user?.emailVerified]
   );
 
   const selectPreset = (presetId: string) => {

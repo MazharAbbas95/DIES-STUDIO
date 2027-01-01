@@ -109,7 +109,10 @@ export function Transformations() {
     const rhNum = Number(resizeHeight);
     const resizeChanged =
       !originalInfo || rwNum !== originalInfo.width || rhNum !== originalInfo.height;
-    if (!enableCrop || resizeChanged) {
+    // Only send resize dims when the user actually changed them. Sending the
+    // unchanged original width/height after a 90-degree rotation forced the
+    // rotated output back into the pre-rotation box (669x896 instead of 896x1200).
+    if (resizeChanged) {
       if (resizeWidth && rwNum >= 16) params.resizeWidth = rwNum;
       if (resizeHeight && rhNum >= 16) params.resizeHeight = rhNum;
     }
@@ -137,7 +140,7 @@ export function Transformations() {
         `Output ${res.outputInfo.width}×${res.outputInfo.height} (${interpolation})`
       );
       if (user?.emailVerified) {
-        void recordProcessingHistory({
+        await recordProcessingHistory({
           originalFilename: sourceFile.name,
           imageWidth: res.outputInfo.width,
           imageHeight: res.outputInfo.height,
@@ -149,7 +152,7 @@ export function Transformations() {
           outputFormat: res.outputInfo.format as 'png' | 'jpeg' | 'webp',
           processingMs: res.processingMs,
           status: 'completed',
-        }).catch(() => {});
+        }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
       notify('error', 'Transform failed', extractApiError(err));

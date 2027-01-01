@@ -129,7 +129,7 @@ export function BatchProcessing() {
       setBatchResult({ ...res, results: safeResults });
       notify('success', 'Batch complete', `${res.completed ?? 0} succeeded, ${res.failed ?? 0} failed`);
       if (user?.emailVerified && (res.completed ?? 0) > 0) {
-        void recordProcessingHistory({
+        await recordProcessingHistory({
           originalFilename: `batch_${res.completed}_images`,
           imageWidth: safeResults.find((r) => r?.width)?.width || 1,
           imageHeight: safeResults.find((r) => r?.height)?.height || 1,
@@ -140,7 +140,7 @@ export function BatchProcessing() {
           outputFormat: format,
           processingMs: safeResults.reduce((acc, r) => acc + (r?.processingMs || 0), 0),
           status: 'completed',
-        }).catch(() => {});
+        }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
       notify('error', 'Batch processing failed', extractApiError(err));
@@ -153,7 +153,7 @@ export function BatchProcessing() {
     <div className="space-y-4">
       <ModuleHeader
         title="Batch Image Processing"
-        description="Upload up to 12 images, apply a unified processing pipeline on the server, and download all completed outputs as a ZIP archive."
+        description="Upload up to 12 images (max 12 MB each). Images are processed on the server, and completed outputs download as a ZIP archive."
       />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_320px]">

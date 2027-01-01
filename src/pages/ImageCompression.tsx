@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { ModuleHeader } from '../components/common/ModuleHeader';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { useAuth } from '../context/AuthContext';
+import { recordProcessingHistory } from '../services/firestoreService';
 import {
   compressImages,
   downloadArtifactBlob,
@@ -71,6 +73,7 @@ function ResultMetric({ label, value, accent = false }: { label: string; value: 
 
 export function ImageCompression() {
   const { notify } = useWorkspace();
+  const { user } = useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [options, setOptions] = useState<CompressionOptions>(DEFAULT_OPTIONS);
@@ -162,6 +165,23 @@ export function ImageCompression() {
         setUploadProgress
       );
       setBatchResult(result);
+      if (user?.emailVerified) {
+        for (const item of result.results.filter((r) => r.status === 'completed')) {
+          await recordProcessingHistory({
+            originalFilename: item.filename,
+            imageWidth: item.outputInfo?.width || 1,
+            imageHeight: item.outputInfo?.height || 1,
+            module: 'compression',
+            operation: `compression.${options.method}`,
+            operationLabel: `Compression (${options.method}, ${options.outputFormat.toUpperCase()})`,
+            parametersSummary: `${options.method} · ${options.outputFormat} · quality ${options.quality}`,
+            parameters: { method: options.method, mode: options.mode, outputFormat: options.outputFormat, quality: options.quality },
+            outputFormat: (['png', 'jpeg', 'webp'].includes(options.outputFormat) ? options.outputFormat : 'webp') as 'png' | 'jpeg' | 'webp',
+            processingMs: item.processingMs || 0,
+            status: 'completed',
+          }).catch((e) => console.error('History logging failed', e));
+        }
+      }
       if (result.completed > 0) {
         notify('success', 'Compression complete', `${result.completed} image${result.completed === 1 ? '' : 's'} compressed${result.failed ? ` · ${result.failed} failed` : ''}.`);
       } else {
@@ -209,7 +229,11 @@ export function ImageCompression() {
     <div className="space-y-4">
       <ModuleHeader
         title="Image Compression"
-        description="Reduce image file sizes with real JPEG, WebP, AVIF, and lossless PNG/WebP encoders."
+        description={
+          formats.includes('avif')
+            ? 'Reduce image file sizes with real JPEG, WebP, AVIF, and lossless PNG/WebP encoders. Compression accepts larger files (50 MB) than the editing modules (12 MB).'
+            : 'Reduce image file sizes with real JPEG and WebP encoders, plus lossless PNG/WebP. Compression accepts larger files (50 MB) than the editing modules (12 MB).'
+        }
         actions={
           <button
             type="button"

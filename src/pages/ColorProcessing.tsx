@@ -40,6 +40,14 @@ export function ColorProcessing() {
   } = useWorkspace();
 
   const [mode, setMode] = useState('hsv-adjust');
+  const [appliedMode, setAppliedMode] = useState<string | null>(null);
+  const selectMode = (id: string) => {
+    setMode(id);
+    if (id !== appliedMode) {
+      setProcessedResult(null);
+      setAppliedMode(null);
+    }
+  };
   const [redGain, setRedGain] = useState(1.0);
   const [greenGain, setGreenGain] = useState(1.0);
   const [blueGain, setBlueGain] = useState(1.0);
@@ -88,9 +96,10 @@ export function ColorProcessing() {
         sourceId
       );
       setProcessedResult(res);
+      setAppliedMode(mode);
       notify('success', 'Color processing complete', `Completed in ${res.processingMs} ms`);
       if (user?.emailVerified) {
-        void recordProcessingHistory({
+        await recordProcessingHistory({
           originalFilename: sourceFile.name,
           imageWidth: res.outputInfo.width,
           imageHeight: res.outputInfo.height,
@@ -105,7 +114,7 @@ export function ColorProcessing() {
           psnr: res.metrics.psnr ?? undefined,
           ssim: res.metrics.ssim,
           status: 'completed',
-        }).catch(() => {});
+        }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
       notify('error', 'Color processing failed', extractApiError(err));
@@ -130,7 +139,7 @@ export function ColorProcessing() {
                 originalUrl={originalUrl}
                 processedUrl={processedResult?.imageDataUrl || null}
                 beforeLabel="Original RGB"
-                afterLabel={MODES.find((m) => m.id === mode)?.label || 'Processed'}
+                afterLabel={appliedMode ? MODES.find((m) => m.id === appliedMode)?.label || 'Processed' : 'Not applied yet'}
                 className="min-h-[420px]"
               />
               <ExportBar operationTag={`color_${mode}`} />
@@ -186,7 +195,7 @@ export function ColorProcessing() {
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => setMode(m.id)}
+                  onClick={() => selectMode(m.id)}
                   className={`rounded-xl border px-2 py-2 text-xs font-medium transition-colors ${
                     mode === m.id
                       ? 'border-[#4F5CEB] bg-[#F0F2FD] text-[#4F5CEB] dark:bg-[#4F5CEB]/15'

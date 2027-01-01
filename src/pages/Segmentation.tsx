@@ -40,6 +40,14 @@ export function Segmentation() {
   } = useWorkspace();
 
   const [method, setMethod] = useState('otsu');
+  const [appliedMethod, setAppliedMethod] = useState<string | null>(null);
+  const selectMethod = (id: string) => {
+    setMethod(id);
+    if (id !== appliedMethod) {
+      setProcessedResult(null);
+      setAppliedMethod(null);
+    }
+  };
   const [threshold, setThreshold] = useState(127);
   const [blockSize, setBlockSize] = useState(15);
   const [constantC, setConstantC] = useState(6);
@@ -80,13 +88,14 @@ export function Segmentation() {
         sourceId
       );
       setProcessedResult(res);
+      setAppliedMethod(method);
       notify(
         'success',
         `${activeInfo.label} complete`,
         `${res.metadata?.computedThreshold !== undefined ? `Threshold T=${res.metadata.computedThreshold} · ` : ''}${res.processingMs} ms`
       );
       if (user?.emailVerified) {
-        void recordProcessingHistory({
+        await recordProcessingHistory({
           originalFilename: sourceFile.name,
           imageWidth: res.outputInfo.width,
           imageHeight: res.outputInfo.height,
@@ -101,7 +110,7 @@ export function Segmentation() {
           psnr: res.metrics.psnr ?? undefined,
           ssim: res.metrics.ssim,
           status: 'completed',
-        }).catch(() => {});
+        }).catch((e) => console.error('History logging failed', e));
       }
     } catch (err) {
       notify('error', 'Segmentation failed', extractApiError(err));
@@ -127,9 +136,11 @@ export function Segmentation() {
                 processedUrl={processedResult?.imageDataUrl || null}
                 beforeLabel="Original"
                 afterLabel={
-                  processedResult?.metadata?.computedThreshold !== undefined
-                    ? `${activeInfo.label} (T=${processedResult.metadata.computedThreshold})`
-                    : activeInfo.label
+                  !appliedMethod
+                    ? 'Not applied yet'
+                    : processedResult?.metadata?.computedThreshold !== undefined
+                      ? `${METHODS.find((m) => m.id === appliedMethod)?.label || 'Segmentation'} (T=${processedResult.metadata.computedThreshold})`
+                      : METHODS.find((m) => m.id === appliedMethod)?.label || 'Segmentation'
                 }
                 className="min-h-[460px]"
               />
@@ -150,7 +161,7 @@ export function Segmentation() {
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => setMethod(m.id)}
+                  onClick={() => selectMethod(m.id)}
                   className={`rounded-xl border px-2 py-2 text-xs font-medium transition-colors ${
                     method === m.id
                       ? 'border-[#4F5CEB] bg-[#F0F2FD] text-[#4F5CEB] dark:bg-[#4F5CEB]/15'
