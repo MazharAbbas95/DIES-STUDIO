@@ -26,7 +26,7 @@ The server starts on `http://localhost:3000`.
 
 ## Deploying the Web App and API
 
-The Vercel deployment serves the frontend; image-processing API requests are sent to the Render service declared in `render.yaml`. Deploy that Render blueprint as `dies-backend` so `https://dies-backend.onrender.com` is available. Production builds use that API by default; set `VITE_API_BASE_URL` in Vercel if the backend uses a different URL. The Render blueprint allows `https://dies-studio.vercel.app` through `APP_URL`; add any additional frontend origins to `ALLOWED_ORIGINS`.
+The Vercel deployment serves the frontend; image-processing API requests are sent to `https://dies-studio.onrender.com`. Production builds use this API by default; set `VITE_API_BASE_URL` in Vercel if the backend uses a different URL. The Render blueprint allows `https://dies-studio.vercel.app` through `APP_URL`; add any additional frontend origins to `ALLOWED_ORIGINS`.
 
 ## Running the Optional Python FastAPI Backend
 ```bash
