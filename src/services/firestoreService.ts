@@ -54,6 +54,7 @@ export async function getOrCreateUserProfile(): Promise<UserProfile | null> {
       defaultExportFormat: 'png',
       defaultJpegQuality: 92,
       theme: 'light',
+      plan: 'free',
     };
 
     await setDoc(ref, {
@@ -243,4 +244,25 @@ export async function deleteCustomPreset(presetId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, docPath);
   }
+}
+
+/** Count today's completed+failed processing runs from history (local day). */
+export async function countTodayOperations(): Promise<number> {
+  const records = await fetchProcessingHistory(100);
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  return records.filter((r) => timestampToMs(r.createdAt) >= start.getTime()).length;
+}
+
+/** Pro waitlist capture (pricing page). No read access from clients. */
+export async function joinProWaitlist(email: string): Promise<void> {
+  const clean = clampString(email, 254).toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) {
+    throw new Error('Please enter a valid email address.');
+  }
+  await addDoc(collection(db, 'proWaitlist'), {
+    email: clean,
+    uid: auth.currentUser?.uid || '',
+    createdAt: serverTimestamp(),
+  });
 }

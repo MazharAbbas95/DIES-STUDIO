@@ -49,7 +49,7 @@ const SAMPLES = [
 const FAQS = [
   {
     q: 'Is DIES Studio free?',
-    a: 'Yes. DIES Studio is free to use right now, with every module available. A Pro plan is planned for the future, but nothing is paywalled today.',
+    a: 'Yes. Every module is free, with 20 operations per day on the Free plan. Pro (unlimited operations, larger batches) is coming soon — see the Pricing page.',
   },
   {
     q: 'Which image formats are supported?',
@@ -83,6 +83,7 @@ export function Landing() {
           <a href="#modules" className="hidden rounded-lg px-3 py-2 hover:bg-white/70 dark:hover:bg-white/10 sm:block">Modules</a>
           <a href="#how" className="hidden rounded-lg px-3 py-2 hover:bg-white/70 dark:hover:bg-white/10 sm:block">How it works</a>
           <a href="#faq" className="hidden rounded-lg px-3 py-2 hover:bg-white/70 dark:hover:bg-white/10 sm:block">FAQ</a>
+          <Link to="/pricing" className="hidden rounded-lg px-3 py-2 hover:bg-white/70 dark:hover:bg-white/10 sm:block">Pricing</Link>
           <Link to="/login" className="rounded-lg px-3 py-2 hover:bg-white/70 dark:hover:bg-white/10">Sign in</Link>
           <Link to="/register" className="rounded-lg bg-[#4F5CEB] px-4 py-2 text-white hover:bg-[#404CD6]">Try free</Link>
         </nav>
@@ -197,6 +198,7 @@ export function Landing() {
             <Link to="/login" className="hover:text-[#4F5CEB]">Sign in</Link>
             <Link to="/register" className="hover:text-[#4F5CEB]">Create account</Link>
             <a href="#faq" className="hover:text-[#4F5CEB]">FAQ</a>
+            <Link to="/pricing" className="hover:text-[#4F5CEB]">Pricing</Link>
           </nav>
         </div>
       </footer>

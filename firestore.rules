@@ -53,6 +53,7 @@ service cloud.firestore {
         && data.defaultJpegQuality <= 100
         && data.theme is string
         && data.theme in ['light', 'dark']
+        && (!('plan' in data) || data.plan in ['free', 'pro'])
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -161,9 +162,11 @@ service cloud.firestore {
           'defaultExportFormat',
           'defaultJpegQuality',
           'theme',
+          'plan',
           'createdAt',
           'updatedAt'
         ])
+        && (!('plan' in incoming()) || incoming().plan == 'free')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -289,5 +292,19 @@ service cloud.firestore {
         && isVerifiedUser()
         && existing().ownerId == request.auth.uid;
     }
+    // --- Collection: /proWaitlist/{entryId} (write-only from clients) ---
+    match /proWaitlist/{entryId} {
+      allow get, list, update, delete: if false;
+      allow create: if isValidId(entryId)
+        && incoming().keys().hasOnly(['email', 'uid', 'createdAt'])
+        && incoming().email is string
+        && incoming().email.size() >= 3
+        && incoming().email.size() <= 254
+        && incoming().email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && incoming().uid is string
+        && incoming().uid.size() <= 128
+        && incoming().createdAt == request.time;
+    }
+
   }
 }

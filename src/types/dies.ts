@@ -133,6 +133,8 @@ export interface UserProfile {
   defaultExportFormat: OutputFormat;
   defaultJpegQuality: number;
   theme: 'light' | 'dark';
+  /** Billing plan; absent = free. Only set server/admin-side, never by client. */
+  plan?: 'free' | 'pro';
   createdAt?: unknown;
   updatedAt?: unknown;
 }

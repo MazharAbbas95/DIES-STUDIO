@@ -78,14 +78,14 @@ const MODULES = [
   {
     to: '/batch',
     title: 'Batch Processing',
-    desc: 'Process up to 12 images through one pipeline and export completed outputs as a ZIP archive.',
+    desc: 'Process multiple images through one pipeline and export completed outputs as a ZIP archive.',
     icon: Layers,
   },
 ];
 
 export function Dashboard() {
   const { user, profile } = useAuth();
-  const { samples, loadSample } = useWorkspace();
+  const { samples, loadSample, plan, todayOps, dailyLimit } = useWorkspace();
   const navigate = useNavigate();
   const [recentHistory, setRecentHistory] = useState<ProcessingHistoryRecord[]>([]);
 
@@ -113,6 +113,35 @@ export function Dashboard() {
           </Link>
         }
       />
+
+
+      {/* Plan & usage */}
+      <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-[#DFE3EA] bg-white p-5 dark:border-[#262B36] dark:bg-[#171A21]">
+        <span className="rounded-full bg-[#F0F2FD] px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#4F5CEB] dark:bg-[#4F5CEB]/15">
+          {plan} plan
+        </span>
+        {dailyLimit === null ? (
+          <p className="text-sm text-[#5C6370] dark:text-[#9CA3AF]">Unlimited operations today{todayOps !== null ? ` · ${todayOps} used` : ''}.</p>
+        ) : (
+          <div className="min-w-[220px] flex-1">
+            <div className="flex justify-between text-xs text-[#5C6370] dark:text-[#9CA3AF]">
+              <span>Operations today</span>
+              <span className="font-mono tabular-nums">{todayOps ?? '—'} / {dailyLimit}</span>
+            </div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#ECEEF2] dark:bg-[#222732]">
+              <div
+                className="h-full rounded-full bg-[#4F5CEB] transition-all"
+                style={{ width: `${Math.min(100, ((todayOps ?? 0) / dailyLimit) * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+        {plan === 'free' && (
+          <Link to="/pricing" className="text-xs font-semibold text-[#4F5CEB] hover:underline">
+            Upgrade to Pro →
+          </Link>
+        )}
+      </section>
 
       {/* Sample Test Images Strip */}
       {samples.length > 0 && (
