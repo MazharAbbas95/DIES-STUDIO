@@ -297,7 +297,10 @@ service cloud.firestore {
     // --- Collection: /proWaitlist/{entryId} (write-only from clients) ---
     match /proWaitlist/{entryId} {
       allow get, list, update, delete: if false;
-      allow create: if isValidId(entryId)
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
         && incoming().keys().hasOnly(['email', 'uid', 'createdAt'])
         && incoming().email is string
         && incoming().email.size() >= 3

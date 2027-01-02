@@ -1427,9 +1427,16 @@ export async function applyTransform(
     cropH?: number;
   }
 ): Promise<{ raw: RawImage; meta: Record<string, number | string | boolean> }> {
+  // Reject decompression bombs before allocating a full raw frame:
+  // transform works at full resolution, so cap input at 25 MP
+  // (~100 MB raw RGBA worst case) instead of the generic 50 MP.
+  const meta = await sharp(buffer, { limitInputPixels: 25_000_000 }).metadata();
+  if (!meta.width || !meta.height || meta.width * meta.height > 25_000_000) {
+    throw new Error('Image dimensions are too large for transformations (max 25 megapixels).');
+  }
   // Decode once (EXIF orientation applied) and run the geometric pipeline
   // on raw pixels — avoids a full encode + second decode of the image.
-  const oriented = await sharp(buffer, { limitInputPixels: 50_000_000 })
+  const oriented = await sharp(buffer, { limitInputPixels: 25_000_000 })
     .rotate()
     .ensureAlpha()
     .raw()
@@ -1473,6 +1480,9 @@ export async function applyTransform(
   if (swapsAxes && rw === bw && rh === bh) {
     rw = undefined;
     rh = undefined;
+  }
+  if (rw && rh && rw * rh > 16_777_216) {
+    throw new Error('Resize dimensions are too large (max 16.7 megapixels output).');
   }
   if (rw || rh) {
     pipe = pipe.resize(rw, rh, {

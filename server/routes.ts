@@ -1,6 +1,6 @@
 import express, { type Request, type Response } from 'express';
 import multer from 'multer';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import JSZip from 'jszip';
 import sharp from 'sharp';
 import path from 'path';
@@ -9,6 +9,7 @@ import os from 'os';
 import crypto from 'crypto';
 import { createReadStream } from 'fs';
 import { requireFirebaseAuth, type AuthenticatedRequest } from './auth.ts';
+import { enforceFilePlan, operationGuard, processingConcurrencyGuard } from './planGuard.ts';
 import { getArtifactForOwner, saveArtifact } from './artifactStore.ts';
 import {
   compressImageFile,
@@ -54,7 +55,7 @@ function isAllowedUpload(file: Express.Multer.File): boolean {
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10, fieldSize: 64 * 1024, parts: 12 },
   fileFilter: (_req, file, cb) => {
     if (isAllowedUpload(file)) {
       cb(null, true);
@@ -66,7 +67,7 @@ const upload = multer({
 
 const batchUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_UPLOAD_BYTES, files: 12 },
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 12, fields: 10, fieldSize: 64 * 1024, parts: 24 },
   fileFilter: (_req, file, cb) => {
     if (isAllowedUpload(file)) {
       cb(null, true);
@@ -81,7 +82,7 @@ const compressionUpload = multer({
     destination: os.tmpdir(),
     filename: (_req, _file, cb) => cb(null, `dies-compression-${crypto.randomUUID()}`),
   }),
-  limits: { fileSize: MAX_COMPRESSION_FILE_BYTES, files: MAX_COMPRESSION_FILES },
+  limits: { fileSize: MAX_COMPRESSION_FILE_BYTES, files: MAX_COMPRESSION_FILES, fields: 20, fieldSize: 64 * 1024, parts: 32 },
   fileFilter: (_req, file, cb) => {
     if (isAllowedUpload(file)) {
       cb(null, true);
@@ -364,6 +365,19 @@ export function createApiRouter() {
   // --- Protected Image Processing Routes ---
   router.use(requireFirebaseAuth);
 
+  // Per-user rate limit (the IP limiter above is shared behind NAT/proxies
+  // and does not stop one account hammering heavy endpoints).
+  router.use(
+    rateLimit({
+      windowMs: 60 * 1000,
+      max: 60,
+      standardHeaders: true,
+      legacyHeaders: false,
+      keyGenerator: (req) => (req as AuthenticatedRequest).user?.uid || ipKeyGenerator(req.ip || ''),
+      message: { error: 'Too many requests from your account. Please wait a moment and try again.' },
+    })
+  );
+
   router.get('/compression/formats', async (_req: AuthenticatedRequest, res: Response) => {
     res.json({
       formats: ['jpeg', 'png', 'webp', ...(await supportsAvifEncoding() ? ['avif'] : [])],
@@ -372,6 +386,7 @@ export function createApiRouter() {
 
   router.post(
     '/compression/process',
+    processingConcurrencyGuard,
     (req, res, next) => {
       const contentLength = Number(req.headers['content-length'] || 0);
       if (contentLength > MAX_COMPRESSION_BATCH_BYTES + 2 * 1024 * 1024) {
@@ -391,6 +406,7 @@ export function createApiRouter() {
           res.status(413).json({ error: 'The batch upload exceeds the 100 MB total limit.' });
           return;
         }
+        if (!(await enforceFilePlan(req, res, 'compression', files.length))) return;
 
         const avifAvailable = await supportsAvifEncoding();
         let options: CompressionOptions;
@@ -551,7 +567,7 @@ export function createApiRouter() {
   });
 
   // Inspect & validate uploaded image, returning metadata, histograms, and cached sourceId
-  router.post('/images/inspect', upload.single('image'), async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/images/inspect', processingConcurrencyGuard, upload.single('image'), async (req: AuthenticatedRequest, res: Response) => {
     try {
       if (!req.file?.buffer) {
         res.status(400).json({ error: 'Please upload an image file.' });
@@ -582,7 +598,7 @@ export function createApiRouter() {
   });
 
   // Unified enhancement endpoint + presets
-  router.post('/enhancement/apply', optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/enhancement/apply', processingConcurrencyGuard, operationGuard(1), optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const sourceBuffer = resolveSourceBuffer(req, res);
       if (!sourceBuffer) return;
@@ -600,7 +616,7 @@ export function createApiRouter() {
   });
 
   // Histogram Processing (Equalization, AHE, CLAHE, Contrast Stretching)
-  router.post('/histogram/apply', optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/histogram/apply', processingConcurrencyGuard, operationGuard(1), optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const sourceBuffer = resolveSourceBuffer(req, res);
       if (!sourceBuffer) return;
@@ -618,7 +634,7 @@ export function createApiRouter() {
   });
 
   // Noise Reduction (Gaussian, Median, Bilateral, Non-Local Means)
-  router.post('/denoising/apply', optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/denoising/apply', processingConcurrencyGuard, operationGuard(1), optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const sourceBuffer = resolveSourceBuffer(req, res);
       if (!sourceBuffer) return;
@@ -638,7 +654,7 @@ export function createApiRouter() {
   });
 
   // Image Sharpening (Laplacian, Unsharp Mask, High-Pass, Edge Enhancement)
-  router.post('/sharpening/apply', optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/sharpening/apply', processingConcurrencyGuard, operationGuard(1), optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const sourceBuffer = resolveSourceBuffer(req, res);
       if (!sourceBuffer) return;
@@ -656,7 +672,7 @@ export function createApiRouter() {
   });
 
   // Edge Detection (Sobel, Prewitt, Roberts Cross, Canny)
-  router.post('/edge-detection/apply', optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/edge-detection/apply', processingConcurrencyGuard, operationGuard(1), optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const sourceBuffer = resolveSourceBuffer(req, res);
       if (!sourceBuffer) return;
@@ -674,7 +690,7 @@ export function createApiRouter() {
   });
 
   // Segmentation & Morphological Ops
-  router.post('/segmentation/apply', optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/segmentation/apply', processingConcurrencyGuard, operationGuard(1), optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const sourceBuffer = resolveSourceBuffer(req, res);
       if (!sourceBuffer) return;
@@ -692,7 +708,7 @@ export function createApiRouter() {
   });
 
   // Color Processing & Channel Separation
-  router.post('/color/apply', optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/color/apply', processingConcurrencyGuard, operationGuard(1), optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const sourceBuffer = resolveSourceBuffer(req, res);
       if (!sourceBuffer) return;
@@ -710,7 +726,7 @@ export function createApiRouter() {
   });
 
   // Geometric Transformations (Rotate, Flip, Crop, Resize w/ interpolation)
-  router.post('/transform/apply', optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/transform/apply', processingConcurrencyGuard, operationGuard(1), optionalUpload(upload.single('image')), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const sourceBuffer = resolveSourceBuffer(req, res);
       if (!sourceBuffer) return;
@@ -730,6 +746,8 @@ export function createApiRouter() {
   // Full-reference Image Analysis Metrics between uploaded original & reference/processed
   router.post(
     '/analysis/metrics',
+    processingConcurrencyGuard,
+    operationGuard(1),
     upload.fields([
       { name: 'reference', maxCount: 1 },
       { name: 'target', maxCount: 1 },
@@ -767,13 +785,14 @@ export function createApiRouter() {
   );
 
   // Batch Processing returning per-image metadata and base64 ZIP archive
-  router.post('/batch/process', batchUpload.array('images', 12), async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/batch/process', processingConcurrencyGuard, batchUpload.array('images', 12), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const files = req.files as Express.Multer.File[] | undefined;
       if (!files || files.length === 0) {
         res.status(400).json({ error: 'Please upload at least one image for batch processing.' });
         return;
       }
+      if (!(await enforceFilePlan(req, res, 'batch', files.length))) return;
       const moduleName = String(req.body.module || 'enhancement');
       const params = parseParams(req.body.params);
       const format = parseOutputFormat(req.body.outputFormat);
@@ -857,7 +876,7 @@ export function createApiRouter() {
             filename: safeName,
             outputFilename: outName,
             status: 'failed',
-            error: err instanceof Error ? err.message : 'Processing failed.',
+            error: 'Processing failed for this image. Please verify the input image and parameters.',
           });
         }
       }

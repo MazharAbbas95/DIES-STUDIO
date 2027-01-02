@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 from typing import Any, Dict
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.services.dip_service import (
@@ -40,13 +40,30 @@ app.add_middleware(
 )
 
 
-def verify_bearer_token() -> Dict[str, Any]:
+def verify_bearer_token(authorization: str = Header(default="")) -> Dict[str, Any]:
     """
-    Placeholder dependency for Firebase Admin ID token verification.
-    Configure FIREBASE_PROJECT_ID and GOOGLE_APPLICATION_CREDENTIALS in production
-    and verify Authorization: Bearer <idToken> via firebase_admin.auth.verify_id_token().
+    Verify a Firebase ID token with firebase-admin. Fails closed: if the
+    Admin SDK / credentials are not configured, every protected endpoint
+    returns 503 instead of silently accepting unauthenticated requests.
+    (This FastAPI service is not the production backend; production is the
+    Node service in server.ts. Do not deploy this without credentials.)
     """
-    return {"uid": "configured-via-firebase-admin"}
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    try:
+        import firebase_admin
+        from firebase_admin import auth as firebase_auth
+
+        if not firebase_admin._apps:
+            firebase_admin.initialize_app()
+        decoded = firebase_auth.verify_id_token(authorization[7:].strip())
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="Authentication is not configured on this service.")
+    if not decoded.get("email_verified"):
+        raise HTTPException(status_code=403, detail="Please verify your email address.")
+    return {"uid": decoded["uid"], "email": decoded.get("email")}
 
 
 @app.get("/api/v1/health")
