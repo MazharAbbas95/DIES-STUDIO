@@ -462,6 +462,229 @@ function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
   return [clampByte((rn + m) * 255), clampByte((gn + m) * 255), clampByte((bn + m) * 255)];
 }
 
+
+// --- Smart Auto Enhance (classical, non-AI) ---
+// Remini/iPhone-style look approximated with classical DSP: gray-world white
+// balance, shadow/highlight tone mapping, CLAHE local contrast, vibrance with
+// skin protection, light bilateral denoise, dehaze approximation and unsharp
+// masking. This improves dull/blurry/low-light photos but cannot invent
+// detail that is not in the file (that needs an AI restoration model).
+function cloneRaw(raw: RawImage): RawImage {
+  return { data: new Uint8Array(raw.data), width: raw.width, height: raw.height, channels: 4 };
+}
+
+function analyzeImage(raw: RawImage) {
+  const { data } = raw;
+  const n = raw.width * raw.height;
+  let sr = 0, sg = 0, sb = 0, sLum = 0, sLum2 = 0;
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    sr += r; sg += g; sb += b;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    sLum += lum; sLum2 += lum * lum;
+    hist[clampByte(lum)]++;
+  }
+  const pct = (q: number) => {
+    let acc = 0; const target = n * q;
+    for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc >= target) return i; }
+    return 255;
+  };
+  const meanLum = sLum / n;
+  return {
+    meanR: sr / n, meanG: sg / n, meanB: sb / n, meanLum,
+    stdLum: Math.sqrt(Math.max(0, sLum2 / n - meanLum * meanLum)),
+    p1: pct(0.01), p50: pct(0.5), p99: pct(0.99),
+  };
+}
+
+function grayWorldWhiteBalance(raw: RawImage, strength: number, warm = 0): RawImage {
+  const a = analyzeImage(raw);
+  const gray = (a.meanR + a.meanG + a.meanB) / 3;
+  if (gray < 1) return cloneRaw(raw);
+  const gain = (mean: number) => {
+    const g = clamp(gray / Math.max(mean, 1), 0.72, 1.38);
+    return 1 + (g - 1) * strength;
+  };
+  const gr = gain(a.meanR) * (1 + warm), gg = gain(a.meanG), gb = gain(a.meanB) * (1 - warm);
+  const out = cloneRaw(raw); const d = out.data;
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = clampByte(d[i] * gr); d[i + 1] = clampByte(d[i + 1] * gg); d[i + 2] = clampByte(d[i + 2] * gb);
+  }
+  return out;
+}
+
+// Shadow lift + highlight rolloff tone curve (per-channel LUT, colour-safe).
+function toneMap(raw: RawImage, shadowLift: number, highlightCompress: number, blackPoint = 0, whitePoint = 255): RawImage {
+  const lut = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) {
+    let x = clamp((i - blackPoint) / Math.max(1, whitePoint - blackPoint), 0, 1);
+    x += shadowLift * Math.pow(1 - x, 2) * x * 2.2;           // lift shadows, keep blacks anchored-ish
+    x -= highlightCompress * Math.pow(x, 3) * (1 - x) * 1.6;   // soft highlight rolloff
+    // gentle S-curve for local punch
+    x = x + 0.08 * Math.sin((x - 0.5) * Math.PI);
+    lut[i] = clampByte(clamp(x, 0, 1) * 255);
+  }
+  const out = cloneRaw(raw); const d = out.data;
+  for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+  return out;
+}
+
+function isSkinPixel(r: number, g: number, b: number): boolean {
+  // Classic RGB + YCbCr skin rule (works across skin tones, no ML needed).
+  const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+  const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+  return r > 60 && g > 30 && b > 15 && r > g && r > b && (r - g) > 12 &&
+    cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173;
+}
+
+function skinMask(raw: RawImage): Float32Array {
+  const { width, height, data } = raw;
+  const maskRaw: RawImage = { data: new Uint8Array(data.length), width, height, channels: 4 };
+  let skinCount = 0;
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    const v = isSkinPixel(data[i], data[i + 1], data[i + 2]) ? 255 : 0;
+    if (v) skinCount++;
+    maskRaw.data[i] = v; maskRaw.data[i + 1] = v; maskRaw.data[i + 2] = v; maskRaw.data[i + 3] = 255;
+  }
+  // Feather the mask so blends have no hard edges; ignore implausible masks.
+  const feathered = gaussianBlurRaw(maskRaw, 15, 4);
+  const mask = new Float32Array(width * height);
+  const frac = skinCount / Math.max(1, width * height);
+  if (frac < 0.002 || frac > 0.65) return mask; // no reliable face/skin region
+  for (let i = 0, p = 0; i < feathered.data.length; i += 4, p++) mask[p] = feathered.data[i] / 255;
+  return mask;
+}
+
+function vibrance(raw: RawImage, amount: number, protectSkin = true): RawImage {
+  const out = cloneRaw(raw); const d = out.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    const sat = mx === 0 ? 0 : (mx - mn) / mx;
+    // Vibrance boosts dull colours more than already-saturated ones.
+    let boost = 1 + amount * (1 - sat);
+    if (protectSkin && isSkinPixel(r, g, b)) boost = 1 + (boost - 1) * 0.35;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    d[i] = clampByte(lum + (r - lum) * boost);
+    d[i + 1] = clampByte(lum + (g - lum) * boost);
+    d[i + 2] = clampByte(lum + (b - lum) * boost);
+  }
+  return out;
+}
+
+function blendRaw(base: RawImage, over: RawImage, t: number): RawImage {
+  const out = cloneRaw(base);
+  for (let i = 0; i < out.data.length; i += 4) {
+    for (let c = 0; c < 3; c++) out.data[i + c] = clampByte(base.data[i + c] * (1 - t) + over.data[i + c] * t);
+  }
+  return out;
+}
+
+// Dark-channel-prior dehaze approximation (single image, classical).
+function dehaze(raw: RawImage, strength: number): RawImage {
+  const { width, height, data } = raw;
+  const a = analyzeImage(raw);
+  const air = Math.max(180, a.p99);
+  const darkRaw: RawImage = { data: new Uint8Array(data.length), width, height, channels: 4 };
+  for (let i = 0; i < data.length; i += 4) {
+    const v = Math.min(data[i], data[i + 1], data[i + 2]);
+    darkRaw.data[i] = v; darkRaw.data[i + 1] = v; darkRaw.data[i + 2] = v; darkRaw.data[i + 3] = 255;
+  }
+  const darkBlur = gaussianBlurRaw(darkRaw, 15, 5);
+  const out = cloneRaw(raw);
+  for (let i = 0; i < data.length; i += 4) {
+    const t = clamp(1 - strength * (darkBlur.data[i] / air), 0.38, 1);
+    for (let c = 0; c < 3; c++) out.data[i + c] = clampByte((data[i + c] - air) / t + air);
+  }
+  return out;
+}
+
+function portraitEnhance(raw: RawImage, backgroundBlur: boolean): RawImage {
+  const mask = skinMask(raw);
+  const smoothed = bilateralRaw(raw, { kernelSize: 7, sigmaColor: 32, sigmaSpace: 5 });
+  const blurredBg = backgroundBlur ? gaussianBlurRaw(raw, 21, 6) : raw;
+  const { width, height } = raw;
+  const cx = width / 2, cy = height * 0.42;
+  const maxDist = Math.hypot(cx, cy) || 1;
+  const out = cloneRaw(raw);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const p = y * width + x; const i = p * 4;
+      const skin = mask[p];
+      // Centre-weighted background blur keeps the subject (usually centred) sharp.
+      const dist = Math.hypot(x - cx, y - cy) / maxDist;
+      const bgT = backgroundBlur ? clamp((dist - 0.35) * 1.4, 0, 0.85) * (1 - skin) : 0;
+      for (let c = 0; c < 3; c++) {
+        let v = raw.data[i + c] * (1 - bgT) + blurredBg.data[i + c] * bgT;
+        v = v * (1 - skin * 0.65) + smoothed.data[i + c] * (skin * 0.65); // gentle skin smoothing
+        out.data[i + c] = clampByte(v);
+      }
+    }
+  }
+  // Eye/detail pop: thresholded unsharp so skin stays smooth, edges sharpen.
+  return unsharpRaw(out, 0.55, 1.1, 6);
+}
+
+export const SMART_PRESETS = ['smart-auto', 'iphone-look', 'portrait', 'vivid', 'old-photo'] as const;
+
+function smartEnhance(raw: RawImage, preset: string, portraitBlur: boolean): { raw: RawImage; meta: Record<string, number | string | boolean> } {
+  const before = analyzeImage(raw);
+  let work = cloneRaw(raw);
+  const dark = before.meanLum < 95;
+  const flat = before.stdLum < 42;
+
+  if (preset === 'old-photo') {
+    work = grayWorldWhiteBalance(work, 0.95);
+    work = dehaze(work, 0.55);
+    work = toneMap(work, 0.10, 0.10, Math.min(before.p1, 40), Math.max(before.p99, 215));
+    work = blendRaw(work, applyHistogramInternal(work, 'clahe', { clipLimit: 2.0, tileGridSize: 8 }).raw, 0.55);
+    work = bilateralRaw(work, { kernelSize: 5, sigmaColor: 30, sigmaSpace: 4 });
+    work = vibrance(work, 0.30);
+    work = unsharpRaw(work, 0.65, 1.2, 3);
+  } else if (preset === 'portrait') {
+    work = grayWorldWhiteBalance(work, 0.55, 0.015);
+    work = toneMap(work, dark ? 0.16 : 0.08, 0.12);
+    work = vibrance(work, 0.22);
+    work = portraitEnhance(work, portraitBlur);
+  } else if (preset === 'vivid') {
+    work = grayWorldWhiteBalance(work, 0.6);
+    work = toneMap(work, 0.06, 0.08, Math.min(before.p1, 25), Math.max(before.p99, 230));
+    work = blendRaw(work, applyHistogramInternal(work, 'clahe', { clipLimit: 2.2, tileGridSize: 8 }).raw, 0.4);
+    work = vibrance(work, 0.65);
+    work = unsharpRaw(work, 0.8, 1.15, 2);
+  } else if (preset === 'iphone-look') {
+    work = grayWorldWhiteBalance(work, 0.6, 0.02); // slight warm cast like phone HDR
+    work = toneMap(work, dark ? 0.20 : 0.12, 0.16);
+    work = blendRaw(work, applyHistogramInternal(work, 'clahe', { clipLimit: 1.8, tileGridSize: 8 }).raw, 0.35);
+    work = vibrance(work, 0.38);
+    work = bilateralRaw(work, { kernelSize: 5, sigmaColor: 22, sigmaSpace: 3 });
+    work = unsharpRaw(work, 0.85, 1.1, 3);
+  } else { // smart-auto: adapt to measured image problems
+    work = grayWorldWhiteBalance(work, 0.8);
+    if (before.p99 - before.p1 < 190) work = dehaze(work, 0.35); // hazy / faded
+    const bright = before.meanLum > 125;
+    work = toneMap(work, dark ? 0.18 : bright ? 0.02 : 0.08, bright ? 0.18 : 0.12, Math.min(before.p1, 30), Math.max(before.p99, 225));
+    work = blendRaw(work, applyHistogramInternal(work, 'clahe', { clipLimit: flat ? 2.4 : 1.8, tileGridSize: 8 }).raw, flat ? 0.55 : bright ? 0.22 : 0.4);
+    work = vibrance(work, bright ? 0.18 : 0.32);
+    work = bilateralRaw(work, { kernelSize: 5, sigmaColor: 24, sigmaSpace: 3 });
+    work = unsharpRaw(work, 0.75, 1.15, 3);
+  }
+
+  const after = analyzeImage(work);
+  return {
+    raw: work,
+    meta: {
+      smartPreset: preset,
+      meanLumaBefore: Math.round(before.meanLum * 10) / 10,
+      meanLumaAfter: Math.round(after.meanLum * 10) / 10,
+      contrastStdBefore: Math.round(before.stdLum * 10) / 10,
+      contrastStdAfter: Math.round(after.stdLum * 10) / 10,
+      portraitBackgroundBlur: preset === 'portrait' ? portraitBlur : false,
+    },
+  };
+}
+
 // --- 1. Image Enhancement Studio ---
 export function applyEnhancement(
   raw: RawImage,
@@ -473,6 +696,7 @@ export function applyEnhancement(
     exposure?: number; // -2..2 EV
     sharpness?: number; // 0..100
     preset?: string;
+    portraitBlur?: boolean;
   }
 ): { raw: RawImage; meta: Record<string, number | string | boolean> } {
   const brightness = clamp(Number(params.brightness ?? 0), -100, 100);
@@ -483,6 +707,12 @@ export function applyEnhancement(
   const sharpness = clamp(Number(params.sharpness ?? 0), 0, 100);
 
   let work: RawImage = { data: new Uint8Array(raw.data), width: raw.width, height: raw.height, channels: 4 };
+  let smartMeta: Record<string, number | string | boolean> = {};
+  if (params.preset && (SMART_PRESETS as readonly string[]).includes(params.preset)) {
+    const smart = smartEnhance(work, params.preset, params.portraitBlur !== false);
+    work = smart.raw;
+    smartMeta = smart.meta;
+  }
 
   // Precompute gamma LUT
   const invGamma = 1 / gamma;
@@ -540,6 +770,7 @@ export function applyEnhancement(
       exposure,
       sharpness,
       preset: params.preset || 'custom',
+      ...smartMeta,
     },
   };
 }

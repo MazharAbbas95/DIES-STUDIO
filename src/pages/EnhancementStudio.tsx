@@ -20,6 +20,7 @@ interface EnhancementParams {
   exposure: number;
   sharpness: number;
   preset: string;
+  portraitBlur?: boolean;
 }
 
 const DEFAULT_PARAMS: EnhancementParams = {
@@ -38,6 +39,36 @@ const PRESETS: {
   note: string;
   params: EnhancementParams;
 }[] = [
+  {
+    id: 'smart-auto',
+    label: '✨ Smart Auto',
+    note: 'One-tap fix: auto white balance, shadow lift, local contrast, vibrance, denoise & sharpening (classical, non-AI).',
+    params: { brightness: 0, contrast: 0, gamma: 1.0, saturation: 0, exposure: 0, sharpness: 0, preset: 'smart-auto' },
+  },
+  {
+    id: 'iphone-look',
+    label: 'iPhone Look',
+    note: 'Phone-HDR style: warm white balance, lifted shadows, soft highlights, punchy colour.',
+    params: { brightness: 0, contrast: 0, gamma: 1.0, saturation: 0, exposure: 0, sharpness: 0, preset: 'iphone-look' },
+  },
+  {
+    id: 'portrait',
+    label: 'Portrait',
+    note: 'Skin-tone aware smoothing, eye/detail sharpening and optional background blur.',
+    params: { brightness: 0, contrast: 0, gamma: 1.0, saturation: 0, exposure: 0, sharpness: 0, preset: 'portrait', portraitBlur: true },
+  },
+  {
+    id: 'vivid',
+    label: 'Vivid',
+    note: 'Strong colour and local contrast for dull, flat photos.',
+    params: { brightness: 0, contrast: 0, gamma: 1.0, saturation: 0, exposure: 0, sharpness: 0, preset: 'vivid' },
+  },
+  {
+    id: 'old-photo',
+    label: 'Old Photo',
+    note: 'Faded-print restore: colour-cast removal, dehaze, contrast recovery and denoise.',
+    params: { brightness: 0, contrast: 0, gamma: 1.0, saturation: 0, exposure: 0, sharpness: 0, preset: 'old-photo' },
+  },
   {
     id: 'balanced',
     label: 'Balanced',
@@ -93,7 +124,7 @@ export function EnhancementStudio() {
   // Initialise params from the default-selected preset so the first Enhance
   // click applies it (previously activePreset='balanced' but params were all-zero). //
   const [params, setParams] = useState<EnhancementParams>(PRESETS[0].params);
-  const [activePreset, setActivePreset] = useState<string>('balanced');
+  const [activePreset, setActivePreset] = useState<string>('smart-auto');
   const [showControls, setShowControls] = useState(true);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [customPresets, setCustomPresets] = useState<CustomPreset[]>([]);
@@ -395,6 +426,22 @@ export function EnhancementStudio() {
                 helper="Unsharp masking intensity (high-frequency boost)"
               />
             </div>
+
+            {activePreset === 'portrait' && (
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#ECEEF2] bg-[#F8F9FB] px-3 py-2.5 text-xs font-medium text-[#14171F] dark:border-[#262B36] dark:bg-[#1E222B] dark:text-[#F1F3F7]">
+                Background blur (portrait mode)
+                <input
+                  type="checkbox"
+                  checked={params.portraitBlur !== false}
+                  onChange={(e) => {
+                    const next = { ...params, portraitBlur: e.target.checked, preset: 'portrait' };
+                    setParams(next);
+                    if (sourceFile) void runEnhancement(next);
+                  }}
+                  className="h-4 w-4 accent-[#4F5CEB]"
+                />
+              </label>
+            )}
 
             <button
               type="button"
