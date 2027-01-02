@@ -165,6 +165,16 @@ async function resolvePlanFromPolar(token: string, uid: string, email: string): 
   return email ? 'free' : null;
 }
 
+export async function resolvePlanForUser(uid: string, email: string): Promise<Plan | null> {
+  const token = (process.env.POLAR_ACCESS_TOKEN || '').trim();
+  if (!token || !uid) return null;
+  const cached = planCache.get(uid);
+  if (cached && cached.expiresAt > Date.now()) return cached.plan;
+  const plan = await resolvePlanFromPolar(token, uid, email);
+  if (plan) planCache.set(uid, { plan, expiresAt: Date.now() + CACHE_TTL_MS });
+  return plan;
+}
+
 export async function planHandler(req: AuthenticatedRequest, res: Response): Promise<void> {
   const uid = req.user?.uid || '';
   const email = (req.user?.email || '').trim().toLowerCase();
@@ -185,16 +195,9 @@ export async function planHandler(req: AuthenticatedRequest, res: Response): Pro
     return;
   }
 
-  const cached = planCache.get(uid);
-  if (cached && cached.expiresAt > Date.now()) {
-    res.status(200).json({ plan: cached.plan, source: 'polar' });
-    return;
-  }
-
   try {
-    const plan = await resolvePlanFromPolar(token, uid, email);
+    const plan = await resolvePlanForUser(uid, email);
     if (plan) {
-      planCache.set(uid, { plan, expiresAt: Date.now() + CACHE_TTL_MS });
       res.status(200).json({ plan, source: 'polar' });
     } else {
       res.status(200).json({ plan: null, source: 'inconclusive' });

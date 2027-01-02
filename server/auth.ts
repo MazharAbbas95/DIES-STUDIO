@@ -65,10 +65,21 @@ export async function requireFirebaseAuth(
       return;
     }
 
+    // The UI and Firestore rules already require a verified email; enforce
+    // it on the API too so unverified throwaway accounts cannot consume
+    // processing or claim a plan by registering someone else's email.
+    if (payload.email_verified !== true) {
+      res.status(403).json({
+        error: 'Please verify your email address before processing images.',
+        code: 'EMAIL_NOT_VERIFIED',
+      });
+      return;
+    }
+
     req.user = {
       uid,
       email: typeof payload.email === 'string' ? payload.email : undefined,
-      emailVerified: Boolean(payload.email_verified),
+      emailVerified: true,
     };
     next();
   } catch {

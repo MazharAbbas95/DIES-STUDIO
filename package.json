@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "test:compression": "tsx --test server/compression.test.ts",
     "lint:rules": "eslint firestore.rules",
-    "test:plan": "tsx --test server/polarPlan.test.ts"
+    "test:plan": "tsx --test server/polarPlan.test.ts",
+    "test:security": "tsx --test server/planGuard.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

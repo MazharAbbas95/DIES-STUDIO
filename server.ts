@@ -7,6 +7,7 @@ import { createApiRouter } from './server/routes.ts';
 import { polarWebhookHandler } from './server/polarWebhook.ts';
 import { planHandler } from './server/polarPlan.ts';
 import { requireFirebaseAuth } from './server/auth.ts';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 
 dotenv.config();
 
@@ -61,6 +62,9 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     if (isProd && req.secure) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
@@ -84,11 +88,28 @@ async function startServer() {
 
   // Polar webhook needs the raw body for signature verification, so it is
   // mounted before the JSON parser.
-  app.post('/api/webhooks/polar', express.raw({ type: 'application/json', limit: '1mb' }), polarWebhookHandler);
+  app.post(
+    '/api/webhooks/polar',
+    rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false }),
+    express.raw({ type: 'application/json', limit: '1mb' }),
+    polarWebhookHandler
+  );
 
   // Current plan resolved live from Polar (no Firebase service account
   // needed); the client falls back to Firestore profile.plan on plan:null.
-  app.get('/api/plan', requireFirebaseAuth, planHandler);
+  app.get(
+    '/api/plan',
+    requireFirebaseAuth,
+    rateLimit({
+      windowMs: 60 * 1000,
+      max: 30,
+      standardHeaders: true,
+      legacyHeaders: false,
+      keyGenerator: (req) => (req as { user?: { uid?: string } }).user?.uid || ipKeyGenerator(req.ip || ''),
+      message: { plan: null, error: 'Too many plan checks. Please wait a moment.' },
+    }),
+    planHandler
+  );
 
   app.use(express.json({ limit: '2mb' }));
 
