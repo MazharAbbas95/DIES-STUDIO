@@ -312,7 +312,7 @@ export function createApiRouter() {
 
   // Public health endpoint (no user data exposed)
   router.get('/health', (_req: Request, res: Response) => {
-    res.json({ status: 'ok', service: 'dies-image-engine', timestamp: new Date().toISOString() });
+    res.json({ status: 'ok', service: 'dies-image-engine', version: 'smart-enhance-v2', timestamp: new Date().toISOString() });
   });
 
   // Safe bundled sample image metadata (resolved from src/assets/images)

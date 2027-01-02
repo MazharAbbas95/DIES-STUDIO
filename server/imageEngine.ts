@@ -623,7 +623,15 @@ function portraitEnhance(raw: RawImage, backgroundBlur: boolean): RawImage {
     }
   }
   // Eye/detail pop: thresholded unsharp so skin stays smooth, edges sharpen.
-  return unsharpRaw(out, 0.55, 1.1, 6);
+  return deblurDetail(out, 0.9);
+}
+
+// Multi-scale deblur/detail: blurry low-MP photos need larger-radius detail
+// recovery, not just fine sharpening. Two unsharp passes (wide + fine).
+function deblurDetail(raw: RawImage, strength = 1): RawImage {
+  let work = unsharpRaw(raw, 1.15 * strength, 2.6, 1);
+  work = unsharpRaw(work, 0.95 * strength, 1.1, 1);
+  return work;
 }
 
 export const SMART_PRESETS = ['smart-auto', 'iphone-look', 'portrait', 'vivid', 'old-photo'] as const;
@@ -641,25 +649,25 @@ function smartEnhance(raw: RawImage, preset: string, portraitBlur: boolean): { r
     work = blendRaw(work, applyHistogramInternal(work, 'clahe', { clipLimit: 2.0, tileGridSize: 8 }).raw, 0.55);
     work = bilateralRaw(work, { kernelSize: 5, sigmaColor: 30, sigmaSpace: 4 });
     work = vibrance(work, 0.30);
-    work = unsharpRaw(work, 0.65, 1.2, 3);
+    work = deblurDetail(work, 1.15);
   } else if (preset === 'portrait') {
     work = grayWorldWhiteBalance(work, 0.55, 0.015);
     work = toneMap(work, dark ? 0.16 : 0.08, 0.12);
-    work = vibrance(work, 0.22);
+    work = vibrance(work, 0.34);
     work = portraitEnhance(work, portraitBlur);
   } else if (preset === 'vivid') {
     work = grayWorldWhiteBalance(work, 0.6);
     work = toneMap(work, 0.06, 0.08, Math.min(before.p1, 25), Math.max(before.p99, 230));
     work = blendRaw(work, applyHistogramInternal(work, 'clahe', { clipLimit: 2.2, tileGridSize: 8 }).raw, 0.4);
     work = vibrance(work, 0.65);
-    work = unsharpRaw(work, 0.8, 1.15, 2);
+    work = deblurDetail(work, 1.2);
   } else if (preset === 'iphone-look') {
     work = grayWorldWhiteBalance(work, 0.6, 0.02); // slight warm cast like phone HDR
     work = toneMap(work, dark ? 0.20 : 0.12, 0.16);
     work = blendRaw(work, applyHistogramInternal(work, 'clahe', { clipLimit: 1.8, tileGridSize: 8 }).raw, 0.35);
     work = vibrance(work, 0.38);
     work = bilateralRaw(work, { kernelSize: 5, sigmaColor: 22, sigmaSpace: 3 });
-    work = unsharpRaw(work, 0.85, 1.1, 3);
+    work = deblurDetail(work, 1.25);
   } else { // smart-auto: adapt to measured image problems
     work = grayWorldWhiteBalance(work, 0.8);
     if (before.p99 - before.p1 < 190) work = dehaze(work, 0.35); // hazy / faded
@@ -668,7 +676,7 @@ function smartEnhance(raw: RawImage, preset: string, portraitBlur: boolean): { r
     work = blendRaw(work, applyHistogramInternal(work, 'clahe', { clipLimit: flat ? 2.4 : 1.8, tileGridSize: 8 }).raw, flat ? 0.55 : bright ? 0.22 : 0.4);
     work = vibrance(work, bright ? 0.18 : 0.32);
     work = bilateralRaw(work, { kernelSize: 5, sigmaColor: 24, sigmaSpace: 3 });
-    work = unsharpRaw(work, 0.75, 1.15, 3);
+    work = deblurDetail(work, 1.35);
   }
 
   const after = analyzeImage(work);
